@@ -281,8 +281,8 @@ ENABLE_ARRAYEXPRESS=true
 - [x] Implement accessibility screener to check data availability and formats
 - [ ] Implement literature-informed relevance ranker using PaperQA2 for biological context and prior work
 - [x] Create FastAPI backend with routes for query submission and results retrieval
-- [x] Build Streamlit web interface for query input, settings, and results display
-- [x] Add tests for source connectors and agent logic
+- [ ] Build Streamlit web interface for query input, settings, and results display
+- [ ] Add tests for source connectors and agent logic
 
 ## Test Results Summary
 
@@ -334,18 +334,6 @@ ENABLE_ARRAYEXPRESS=true
      - `GET /api/v1/ontology/tissues` - Search tissues
      - `GET /api/v1/ontology/tissues/{term_id}` - Get tissue by ID
      - `GET /api/v1/health` - Health check
-
-7. **Streamlit Web Interface** ✅
-   - App imports successfully
-   - UI structure verified
-   - Streamlit version: 1.54.0
-
-8. **Pydantic Models** ✅
-   - All models working correctly:
-     - `DatasetMetadata`
-     - `SearchQuery`
-     - `RankedResult`
-     - `AccessibilityInfo`
 
 #### ⚠️ Partial Implementation
 
