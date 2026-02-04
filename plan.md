@@ -62,7 +62,7 @@ flowchart TB
 - **Local Models**: Ollama (llama3, mistral, etc.)
 - **Cloud Models**: OpenAI, Anthropic (via API keys)
 - **Literature Search**: PaperQA2 (FutureHouse)
-- **Database Clients**: GEOparse, cellxgene-census, hca, Biopython (Entrez)
+- **Database Clients**: GEOparse, cellxgene-census, Biopython (Entrez), httpx (for HCA/SCP/ArrayExpress APIs)
 
 ## Project Structure
 
@@ -152,7 +152,7 @@ class DataSource(ABC):
 
 - **GEO**: `GEOparse` + Biopython `Entrez.esearch`
 - **CELLxGENE**: `cellxgene-census` (`open_soma()`, metadata queries)
-- **HCA**: `hca` Python package
+- **HCA**: HCA Data Portal API via `httpx` (Python package deprecated)
 - **PubMed**: `paper-qa` (PaperQA2) for literature + Entrez for metadata
 - **Single Cell Portal**: REST API via `httpx`
 - **ArrayExpress**: REST API via `httpx`

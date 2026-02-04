@@ -108,12 +108,12 @@ Open your browser to `http://localhost:8501` and:
 
 Start the FastAPI server:
 ```bash
-python -m genomics_miner.main
+genomics-miner-api
 ```
 
-Or use the installed script:
+Or run directly:
 ```bash
-genomics-miner-api
+python -m genomics_miner.main
 ```
 
 The API will be available at `http://localhost:8000`. View API documentation at `http://localhost:8000/docs`.
@@ -238,3 +238,4 @@ Contributions welcome! Please open an issue or submit a pull request.
 - [LiteLLM](https://github.com/BerriAI/litellm) for unified LLM interface
 - [CELLxGENE](https://chanzuckerberg.github.io/cellxgene-census/) for Census API
 - [GEOparse](https://github.com/guma44/GEOparse) for GEO data access
+- [Human Cell Atlas](https://data.humancellatlas.org/) for HCA Data Portal API

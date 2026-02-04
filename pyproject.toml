@@ -21,7 +21,6 @@ dependencies = [
     "paper-qa>=2026.1.0",
     "GEOparse>=2.0.0",
     "cellxgene-census>=1.0.0",
-    "hca>=0.1.0",
     "biopython>=1.83",
     "httpx>=0.26.0",
     "pydantic>=2.5.0",
@@ -43,7 +42,6 @@ dev = [
 
 [project.scripts]
 genomics-miner-api = "genomics_miner.main:run"
-genomics-miner-web = "streamlit:run app/streamlit_app.py"
 
 [tool.setuptools.packages.find]
 where = ["src"]
