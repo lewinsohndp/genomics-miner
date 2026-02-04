@@ -1,0 +1,65 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "genomics-miner"
+version = "0.1.0"
+description = "LLM-powered discovery and ranking of single-cell genomics datasets"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [
+    {name = "Daniel Lewinsohn", email = "lewinsohndp@gmail.com"}
+]
+
+dependencies = [
+    "fastapi>=0.109.0",
+    "uvicorn>=0.27.0",
+    "streamlit>=1.30.0",
+    "litellm>=1.30.0",
+    "paper-qa>=2026.1.0",
+    "GEOparse>=2.0.0",
+    "cellxgene-census>=1.0.0",
+    "hca>=0.1.0",
+    "biopython>=1.83",
+    "httpx>=0.26.0",
+    "pydantic>=2.5.0",
+    "pydantic-settings>=2.1.0",
+    "python-dotenv>=1.0.0",
+    "pronto>=2.5.0",
+]
+
+[project.optional-dependencies]
+local = ["ollama>=0.1.0"]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.21.0",
+    "pytest-cov>=4.1.0",
+    "black>=23.0.0",
+    "ruff>=0.1.0",
+    "mypy>=1.7.0",
+]
+
+[project.scripts]
+genomics-miner-api = "genomics_miner.main:run"
+genomics-miner-web = "streamlit:run app/streamlit_app.py"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+select = ["E", "F", "I", "N", "W", "UP"]
+ignore = []
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
