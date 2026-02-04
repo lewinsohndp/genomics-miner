@@ -274,7 +274,7 @@ ENABLE_ARRAYEXPRESS=true
 ## Implementation Todos
 
 - [x] Initialize Python project with pyproject.toml, dependencies, and folder structure
-- [ ] Implement LLM provider abstraction with LiteLLM (supports Ollama + cloud APIs)
+- [x] Implement LLM provider abstraction with LiteLLM (supports Ollama + cloud APIs)
 - [ ] Build data source connectors: GEO, CELLxGENE, Single Cell Portal, HCA, ArrayExpress, PubMed
 - [ ] Implement Cell Ontology and UBERON utilities for tissue/cell type term mapping and autocomplete
 - [ ] Implement search agent with tissue/cell type filtering, ontology mapping, and multi-source deduplication
