@@ -28,7 +28,12 @@ class Uberon:
         """
         self.obo_url = obo_url or UBERON_OBO_URL
         self._ontology: Optional[pronto.Ontology] = None
-        self._load_ontology()
+        self._load_error: Optional[str] = None
+        try:
+            self._load_ontology()
+        except Exception as e:
+            logger.warning(f"Failed to load UBERON ontology during init: {e}. Will attempt lazy loading.")
+            self._load_error = str(e)
 
     def _load_ontology(self) -> None:
         """Load the UBERON ontology from OBO file."""
@@ -39,8 +44,13 @@ class Uberon:
             if self.obo_url.startswith(("http://", "https://")):
                 self._ontology = self._load_from_url(self.obo_url)
             else:
-                # Local file path
-                self._ontology = pronto.Ontology(self.obo_url)
+                # Local file path - use import_depth=0 to avoid loading external imports
+                try:
+                    self._ontology = pronto.Ontology(self.obo_url, import_depth=0)
+                except Exception as e:
+                    logger.warning(f"Error loading local ontology with import_depth=0: {e}")
+                    # Fallback: try with default settings
+                    self._ontology = pronto.Ontology(self.obo_url)
             
             logger.info(f"Loaded {len(self._ontology)} terms from UBERON")
         except Exception as e:
@@ -67,14 +77,30 @@ class Uberon:
             content
         )
         
+        # Remove import statements that reference external ontologies
+        # These cause errors when the external ontology isn't available
+        content = re.sub(r'^import:\s+.*$', '', content, flags=re.MULTILINE)
+        
         # Write to temporary file and load
         with tempfile.NamedTemporaryFile(mode='w', suffix='.obo', delete=False) as f:
             f.write(content)
             temp_path = f.name
         
         try:
-            ontology = pronto.Ontology(temp_path)
+            # Try loading with import_depth=0 to avoid loading external imports
+            ontology = pronto.Ontology(temp_path, import_depth=0)
             return ontology
+        except Exception as e:
+            logger.warning(f"Error loading ontology with import_depth=0: {e}")
+            # Fallback: try with default import_depth but catch KeyError for missing terms
+            try:
+                ontology = pronto.Ontology(temp_path)
+                return ontology
+            except KeyError as ke:
+                # Missing external term reference - try import_depth=0 again with timeout
+                logger.warning(f"Missing external term reference: {ke}. Retrying with import_depth=0 and timeout.")
+                ontology = pronto.Ontology(temp_path, import_depth=0, timeout=10)
+                return ontology
         finally:
             # Clean up temp file
             Path(temp_path).unlink(missing_ok=True)
@@ -92,6 +118,13 @@ class Uberon:
         Returns:
             List of term dicts with id, name, and definition
         """
+        # Try to load ontology if not already loaded
+        if not self._ontology and not self._load_error:
+            try:
+                self._load_ontology()
+            except Exception:
+                pass
+        
         if not self._ontology:
             return []
 
@@ -102,28 +135,33 @@ class Uberon:
             if len(results) >= limit:
                 break
 
-            # Check name
-            name_match = query_lower in term.name.lower() if term.name else False
+            try:
+                # Check name
+                name_match = query_lower in term.name.lower() if term.name else False
 
-            # Check synonyms
-            synonym_match = any(
-                query_lower in syn.desc.lower() for syn in term.synonyms
-            ) if term.synonyms else False
+                # Check synonyms
+                synonym_match = any(
+                    query_lower in syn.desc.lower() for syn in term.synonyms
+                ) if term.synonyms else False
 
-            # Check definition
-            def_match = (
-                query_lower in term.definition.lower()
-                if term.definition
-                else False
-            )
+                # Check definition
+                def_match = (
+                    query_lower in term.definition.lower()
+                    if term.definition
+                    else False
+                )
 
-            if name_match or synonym_match or def_match:
-                term_dict = {
-                    "id": term.id,
-                    "name": term.name or "",
-                    "definition": term.definition or "",
-                }
-                results.append(term_dict)
+                if name_match or synonym_match or def_match:
+                    term_dict = {
+                        "id": term.id,
+                        "name": term.name or "",
+                        "definition": term.definition or "",
+                    }
+                    results.append(term_dict)
+            except (KeyError, AttributeError) as e:
+                # Skip terms with missing references
+                logger.debug(f"Skipping term {term.id} due to missing reference: {e}")
+                continue
 
         # Sort by relevance (exact name matches first, then by name length)
         results.sort(
