@@ -1,3 +1,6 @@
 """Biological ontology utilities for term mapping and autocomplete."""
 
-__all__ = []
+from genomics_miner.ontology.cell_ontology import CellOntology
+from genomics_miner.ontology.uberon import Uberon
+
+__all__ = ["CellOntology", "Uberon"]
