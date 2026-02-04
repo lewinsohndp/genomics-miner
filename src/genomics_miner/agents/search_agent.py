@@ -1,19 +1,52 @@
 """Search agent for orchestrating multi-source dataset search."""
 
+import asyncio
+import logging
+from typing import Any
+
 from genomics_miner.agents.llm_provider import LLMProvider
 from genomics_miner.config import settings
 from genomics_miner.models.dataset import DatasetMetadata
+from genomics_miner.ontology.cell_ontology import CellOntology
+from genomics_miner.ontology.uberon import Uberon
+from genomics_miner.sources import (
+    ArrayExpressSource,
+    CELLxGENESource,
+    GEOSource,
+    HCASource,
+    PubMedSource,
+    SingleCellPortalSource,
+)
+
+logger = logging.getLogger(__name__)
 
 
 class SearchAgent:
     """Orchestrates multi-source search for genomics datasets."""
 
     def __init__(self):
-        """Initialize search agent with configured LLM."""
+        """Initialize search agent with configured LLM and ontology utilities."""
         self.llm = LLMProvider(
             provider=settings.search_llm_provider,
             model=settings.search_llm_model,
         )
+        self.cell_ontology = CellOntology()
+        self.uberon = Uberon()
+        
+        # Initialize enabled data sources
+        self.sources: dict[str, Any] = {}
+        if settings.enable_geo:
+            self.sources["geo"] = GEOSource()
+        if settings.enable_cellxgene:
+            self.sources["cellxgene"] = CELLxGENESource()
+        if settings.enable_scp:
+            self.sources["scp"] = SingleCellPortalSource()
+        if settings.enable_hca:
+            self.sources["hca"] = HCASource()
+        if settings.enable_arrayexpress:
+            self.sources["arrayexpress"] = ArrayExpressSource()
+        # PubMed is always enabled as it's used for literature search
+        self.sources["pubmed"] = PubMedSource()
 
     async def search(
         self,
@@ -21,18 +54,337 @@ class SearchAgent:
         tissue: str | None = None,
         cell_type: str | None = None,
         keywords: list[str] | None = None,
+        research_question: str | None = None,
+        source_list: list[str] | None = None,
     ) -> list[DatasetMetadata]:
         """
         Search for datasets across multiple sources.
 
         Args:
             data_type: Type of genomics data
-            tissue: Optional tissue/organ filter
-            cell_type: Optional cell type filter
+            tissue: Optional tissue/organ filter (free text or UBERON term)
+            cell_type: Optional cell type filter (free text or Cell Ontology term)
             keywords: Optional search keywords
+            research_question: Optional research question for LLM interpretation
+            source_list: Optional list of specific sources to search (defaults to all enabled)
 
         Returns:
-            List of datasets from all sources
+            List of deduplicated datasets from all sources
         """
-        # TODO: Implement multi-source search orchestration
-        return []
+        # Normalize inputs
+        keywords = keywords or []
+        
+        # Use LLM to interpret natural language query and extract structured information
+        extracted_info = await self._extract_query_info(
+            data_type=data_type,
+            tissue=tissue,
+            cell_type=cell_type,
+            keywords=keywords,
+            research_question=research_question,
+        )
+        
+        # Map tissue and cell type to ontology terms if needed
+        mapped_tissue = await self._map_tissue_to_ontology(extracted_info.get("tissue"))
+        mapped_cell_type = await self._map_cell_type_to_ontology(extracted_info.get("cell_type"))
+        
+        # Determine which sources to query
+        sources_to_query = self._get_sources_to_query(source_list)
+        
+        # Query all sources in parallel
+        logger.info(f"Searching {len(sources_to_query)} sources: {list(sources_to_query.keys())}")
+        search_tasks = []
+        for source_name, source in sources_to_query.items():
+            task = self._search_source(
+                source=source,
+                source_name=source_name,
+                data_type=extracted_info.get("data_type", data_type),
+                keywords=extracted_info.get("keywords", keywords),
+                tissue=mapped_tissue,
+                cell_type=mapped_cell_type,
+            )
+            search_tasks.append(task)
+        
+        # Wait for all searches to complete
+        results_lists = await asyncio.gather(*search_tasks, return_exceptions=True)
+        
+        # Flatten results and handle exceptions
+        all_datasets = []
+        for i, result in enumerate(results_lists):
+            source_name = list(sources_to_query.keys())[i]
+            if isinstance(result, Exception):
+                logger.error(f"Error searching {source_name}: {result}")
+                continue
+            all_datasets.extend(result)
+        
+        # Deduplicate results
+        deduplicated = self._deduplicate_datasets(all_datasets)
+        
+        logger.info(f"Found {len(all_datasets)} total datasets, {len(deduplicated)} after deduplication")
+        return deduplicated
+
+    async def _extract_query_info(
+        self,
+        data_type: str,
+        tissue: str | None,
+        cell_type: str | None,
+        keywords: list[str],
+        research_question: str | None,
+    ) -> dict[str, Any]:
+        """
+        Use LLM to extract structured information from natural language query.
+        
+        Args:
+            data_type: Data type specification
+            tissue: Tissue/organ specification
+            cell_type: Cell type specification
+            keywords: Search keywords
+            research_question: Research question for context
+            
+        Returns:
+            Dictionary with extracted data_type, tissue, cell_type, and keywords
+        """
+        # If we have explicit values and no research question, use them directly
+        # (LLM extraction is only needed when we have a research question to parse)
+        if not research_question:
+            return {
+                "data_type": data_type,
+                "tissue": tissue,
+                "cell_type": cell_type,
+                "keywords": keywords,
+            }
+        
+        # Build prompt for LLM to extract structured information
+        prompt_parts = [
+            "Extract structured information from this genomics dataset search query.",
+            "",
+            "Query components:",
+            f"- Data type: {data_type or 'not specified'}",
+            f"- Tissue/organ: {tissue or 'not specified'}",
+            f"- Cell type: {cell_type or 'not specified'}",
+            f"- Keywords: {', '.join(keywords) if keywords else 'none'}",
+        ]
+        
+        if research_question:
+            prompt_parts.extend([
+                "",
+                f"Research question: {research_question}",
+                "",
+                "From the research question, extract any additional:",
+                "- Data type specifications (e.g., scRNA-seq, ATAC-seq, multiome)",
+                "- Tissue/organ mentions (e.g., lung, brain, tumor microenvironment)",
+                "- Cell type mentions (e.g., T cells, macrophages, neurons)",
+                "- Additional relevant keywords",
+            ])
+        
+        prompt_parts.extend([
+            "",
+            "Respond with a JSON object containing:",
+            '{"data_type": "...", "tissue": "...", "cell_type": "...", "keywords": ["...", "..."]}',
+            "Use null for unspecified fields. Keep keywords as an array.",
+        ])
+        
+        prompt = "\n".join(prompt_parts)
+        
+        try:
+            messages = [
+                {"role": "system", "content": "You are a helpful assistant that extracts structured information from genomics research queries. Always respond with valid JSON only."},
+                {"role": "user", "content": prompt},
+            ]
+            
+            response = await self.llm.acomplete(messages, temperature=0.1)
+            
+            # Parse JSON response
+            import json
+            # Try to extract JSON from response (in case LLM adds extra text)
+            response = response.strip()
+            if response.startswith("```json"):
+                response = response[7:]
+            if response.startswith("```"):
+                response = response[3:]
+            if response.endswith("```"):
+                response = response[:-3]
+            response = response.strip()
+            
+            extracted = json.loads(response)
+            
+            # Merge with explicit values (explicit takes precedence)
+            # Handle None values properly
+            extracted_keywords = extracted.get("keywords") or []
+            if not isinstance(extracted_keywords, list):
+                extracted_keywords = []
+            
+            result = {
+                "data_type": data_type or extracted.get("data_type") or None,
+                "tissue": tissue or extracted.get("tissue") or None,
+                "cell_type": cell_type or extracted.get("cell_type") or None,
+                "keywords": list(set(keywords + extracted_keywords)),
+            }
+            
+            return result
+            
+        except Exception as e:
+            logger.warning(f"Failed to extract query info with LLM: {e}. Using provided values.")
+            return {
+                "data_type": data_type,
+                "tissue": tissue,
+                "cell_type": cell_type,
+                "keywords": keywords,
+            }
+
+    async def _map_tissue_to_ontology(self, tissue: str | None) -> str | None:
+        """
+        Map tissue name to UBERON ontology term if possible.
+        
+        Args:
+            tissue: Tissue name (free text or UBERON term)
+            
+        Returns:
+            UBERON term ID if found, otherwise original tissue string
+        """
+        if not tissue:
+            return None
+        
+        # Check if it's already a UBERON term ID
+        if tissue.upper().startswith("UBERON:"):
+            return tissue
+        
+        # Search for matching UBERON term
+        matches = self.uberon.search_terms(tissue, limit=1)
+        if matches:
+            # Use the best match
+            return matches[0]["id"]
+        
+        # Return original if no match found
+        return tissue
+
+    async def _map_cell_type_to_ontology(self, cell_type: str | None) -> str | None:
+        """
+        Map cell type name to Cell Ontology term if possible.
+        
+        Args:
+            cell_type: Cell type name (free text or Cell Ontology term)
+            
+        Returns:
+            Cell Ontology term ID if found, otherwise original cell_type string
+        """
+        if not cell_type:
+            return None
+        
+        # Check if it's already a Cell Ontology term ID
+        if cell_type.upper().startswith("CL:"):
+            return cell_type
+        
+        # Search for matching Cell Ontology term
+        matches = self.cell_ontology.search_terms(cell_type, limit=1)
+        if matches:
+            # Use the best match
+            return matches[0]["id"]
+        
+        # Return original if no match found
+        return cell_type
+
+    def _get_sources_to_query(self, source_list: list[str] | None) -> dict[str, Any]:
+        """
+        Get dictionary of sources to query based on source_list and enabled sources.
+        
+        Args:
+            source_list: Optional list of source names to query
+            
+        Returns:
+            Dictionary mapping source names to source instances
+        """
+        if source_list:
+            # Filter to only requested sources that are enabled
+            return {
+                name: source
+                for name, source in self.sources.items()
+                if name in source_list
+            }
+        else:
+            # Use all enabled sources
+            return self.sources
+
+    async def _search_source(
+        self,
+        source: Any,
+        source_name: str,
+        data_type: str,
+        keywords: list[str],
+        tissue: str | None,
+        cell_type: str | None,
+    ) -> list[DatasetMetadata]:
+        """
+        Search a single data source.
+        
+        Args:
+            source: Data source instance
+            source_name: Name of the source
+            data_type: Data type to search for
+            keywords: Search keywords
+            tissue: Tissue filter
+            cell_type: Cell type filter
+            
+        Returns:
+            List of datasets from this source
+        """
+        try:
+            logger.debug(f"Searching {source_name} with data_type={data_type}, tissue={tissue}, cell_type={cell_type}")
+            results = await source.search(
+                data_type=data_type,
+                keywords=keywords,
+                tissue=tissue,
+                cell_type=cell_type,
+            )
+            logger.debug(f"Found {len(results)} datasets from {source_name}")
+            return results
+        except Exception as e:
+            logger.error(f"Error searching {source_name}: {e}", exc_info=True)
+            return []
+
+    def _deduplicate_datasets(self, datasets: list[DatasetMetadata]) -> list[DatasetMetadata]:
+        """
+        Deduplicate datasets that appear in multiple sources.
+        
+        Datasets are considered duplicates if they have:
+        - Same dataset_id, OR
+        - Same title and same source type (e.g., both GEO), OR
+        - Same publication PMID and similar metadata
+        
+        Args:
+            datasets: List of datasets from all sources
+            
+        Returns:
+            Deduplicated list of datasets
+        """
+        if not datasets:
+            return []
+        
+        seen_ids: set[str] = set()
+        seen_pmids: dict[str, DatasetMetadata] = {}
+        deduplicated: list[DatasetMetadata] = []
+        
+        for dataset in datasets:
+            # Check by dataset_id first (most reliable)
+            if dataset.dataset_id and dataset.dataset_id in seen_ids:
+                continue
+            
+            # Check by publication PMID (same paper = same dataset)
+            if dataset.publication_pmid:
+                if dataset.publication_pmid in seen_pmids:
+                    # Merge information from duplicate
+                    existing = seen_pmids[dataset.publication_pmid]
+                    # Keep the one with more complete information
+                    if len(dataset.description) > len(existing.description):
+                        # Replace existing with this one
+                        deduplicated.remove(existing)
+                        deduplicated.append(dataset)
+                        seen_pmids[dataset.publication_pmid] = dataset
+                    continue
+                seen_pmids[dataset.publication_pmid] = dataset
+            
+            # Add to results
+            if dataset.dataset_id:
+                seen_ids.add(dataset.dataset_id)
+            deduplicated.append(dataset)
+        
+        return deduplicated

@@ -277,7 +277,7 @@ ENABLE_ARRAYEXPRESS=true
 - [x] Implement LLM provider abstraction with LiteLLM (supports Ollama + cloud APIs)
 - [ ] Build data source connectors: GEO, CELLxGENE, Single Cell Portal, HCA, ArrayExpress, PubMed
 - [ ] Implement Cell Ontology and UBERON utilities for tissue/cell type term mapping and autocomplete
-- [ ] Implement search agent with tissue/cell type filtering, ontology mapping, and multi-source deduplication
+- [x] Implement search agent with tissue/cell type filtering, ontology mapping, and multi-source deduplication
 - [ ] Implement accessibility screener to check data availability and formats
 - [ ] Implement literature-informed relevance ranker using PaperQA2 for biological context and prior work
 - [ ] Create FastAPI backend with routes for query submission and results retrieval
