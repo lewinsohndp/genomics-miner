@@ -48,10 +48,10 @@ class TestGEOSource:
         assert isinstance(info.requires_auth, bool)
 
 
-@pytest.mark.asyncio
 class TestDataSourceInterface:
     """Test that GEO source implements the DataSource interface correctly."""
 
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("source_class", [GEOSource])
     async def test_all_sources_have_search_method(self, source_class):
         """Test that source implements search method."""
@@ -62,6 +62,7 @@ class TestDataSourceInterface:
         )
         assert isinstance(results, list)
 
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("source_class", [GEOSource])
     async def test_all_sources_have_check_accessibility_method(self, source_class):
         """Test that source implements check_accessibility method."""
