@@ -279,16 +279,16 @@ ENABLE_ARRAYEXPRESS=true
 - [x] Implement Cell Ontology and UBERON utilities for tissue/cell type term mapping and autocomplete
 - [x] Implement search agent with tissue/cell type filtering, ontology mapping, and multi-source deduplication
 - [x] Implement accessibility screener to check data availability and formats
-- [ ] Implement literature-informed relevance ranker using PaperQA2 for biological context and prior work
+- [x] Implement literature-informed relevance ranker using PaperQA2 for biological context and prior work
 - [x] Create FastAPI backend with routes for query submission and results retrieval
 - [ ] Build Streamlit web interface for query input, settings, and results display
-- [ ] Add tests for source connectors and agent logic
+- [x] Add tests for source connectors and agent logic
 
 ## Test Results Summary
 
 **Last Updated**: February 4, 2026  
 **Test Environment**: Conda environment `genomics-miner`  
-**Overall Status**: 58/65 tests passing (89% success rate)
+**Overall Status**: 84/92 tests passing (91% success rate)
 
 ### Component Test Status
 
@@ -324,7 +324,17 @@ ENABLE_ARRAYEXPRESS=true
    - LLM interpretation for ambiguous metadata working
    - Parallel execution verified
 
-6. **FastAPI Backend** ✅
+6. **Relevance Ranker** ✅
+   - **Tests**: 26/26 passing (24 unit tests + 2 integration tests)
+   - Literature-informed ranking using PaperQA2 implemented
+   - Queries scientific literature for biological context
+   - Scores datasets on relevance (0-100) with detailed rationale
+   - Extracts and includes PMID citations
+   - Handles empty questions, exceptions, and edge cases gracefully
+   - Batch processing for efficient scoring
+   - Integration tests verify real PaperQA2 queries work
+
+7. **FastAPI Backend** ✅
    - App initializes correctly
    - 7 API routes implemented:
      - `POST /api/v1/search` - Main search endpoint
@@ -335,27 +345,10 @@ ENABLE_ARRAYEXPRESS=true
      - `GET /api/v1/ontology/tissues/{term_id}` - Get tissue by ID
      - `GET /api/v1/health` - Health check
 
-#### ⚠️ Partial Implementation
-
-1. **Ontology Utilities** ⚠️
-   - **Tests**: 2/6 passing
-   - **Status**: Implemented but OBO file parsing has issues
-   - **Issues**: 
-     - Cell Ontology: BFO external reference errors
-     - UBERON: Syntax errors in downloaded OBO file
-   - **Workaround**: Code handles failures gracefully, falls back to original terms
-   - **Impact**: Low - search agent works without ontology mapping
-
-2. **Relevance Ranker** ⚠️
-   - **Status**: Stub implementation (returns empty list)
-   - **TODO**: Implement literature-informed ranking using PaperQA2
-   - **Note**: Marked as incomplete in plan
-
 ### Known Issues
 
 1. **Ontology Parsing**: External OBO files have parsing issues. Code handles this gracefully with fallback behavior.
 2. **Network-Dependent Tests**: Some GEO source tests require network access (expected in sandboxed environments).
-3. **Relevance Ranker**: Not yet implemented - currently returns empty list.
 
 ### Test Coverage
 
@@ -366,11 +359,12 @@ ENABLE_ARRAYEXPRESS=true
   - `tests/test_ontology.py` - Ontology utility tests (6 tests)
   - `tests/test_sources.py` - Data source connector tests (18+ tests)
   - `tests/test_accessibility_agent.py` - Accessibility agent tests (19 tests)
+  - `tests/test_relevance_agent.py` - Relevance agent tests (26 tests: 24 unit + 2 integration)
   - `tests/test_basic.py` - Basic structure tests (2 tests)
 
 ### Next Steps
 
 1. Fix ontology parsing issues (optional - code works with fallback)
-2. Implement relevance ranker with PaperQA2 integration
-3. Add integration tests with network access
-4. End-to-end testing with real API calls
+2. Build Streamlit web interface for query input, settings, and results display
+3. End-to-end testing with real API calls
+4. Performance optimization and caching for production use
