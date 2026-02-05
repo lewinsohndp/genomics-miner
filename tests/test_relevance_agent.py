@@ -51,8 +51,10 @@ class TestRelevanceAgent:
     async def test_rank_empty_list(self):
         """Test ranking empty dataset list."""
         agent = RelevanceAgent()
-        results = await agent.rank([], "What is the role of T cells in cancer?")
+        results, context = await agent.rank([], "What is the role of T cells in cancer?")
         assert results == []
+        assert context.get("answer") == ""
+        assert context.get("citations") == []
 
     @pytest.mark.asyncio
     async def test_rank_empty_research_question(self):
@@ -67,13 +69,14 @@ class TestRelevanceAgent:
             data_type="scRNA-seq",
         )
 
-        results = await agent.rank([dataset], "")
+        results, context = await agent.rank([dataset], "")
 
         assert len(results) == 1
         assert results[0].dataset == dataset
         assert results[0].relevance_score == 50.0
         assert "No research question provided" in results[0].ranking_rationale
         assert results[0].cited_papers == []
+        assert context.get("answer") == ""
 
     @pytest.mark.asyncio
     async def test_rank_whitespace_only_research_question(self):
@@ -88,7 +91,7 @@ class TestRelevanceAgent:
             data_type="scRNA-seq",
         )
 
-        results = await agent.rank([dataset], "   ")
+        results, _ = await agent.rank([dataset], "   ")
 
         assert len(results) == 1
         assert results[0].relevance_score == 50.0
@@ -400,7 +403,7 @@ class TestRelevanceAgent:
             with patch.object(agent, "_score_datasets_batch") as mock_batch:
                 mock_batch.return_value = [(85.0, "Highly relevant", ["12345678"])]
 
-                results = await agent.rank([dataset], "What is the role of T cells in cancer?")
+                results, _ = await agent.rank([dataset], "What is the role of T cells in cancer?")
 
                 assert len(results) == 1
                 assert results[0].dataset == dataset
@@ -456,7 +459,7 @@ class TestRelevanceAgent:
                     (75.0, "Very relevant", []),
                 ]
 
-                results = await agent.rank([dataset1, dataset2, dataset3], "Test question")
+                results, _ = await agent.rank([dataset1, dataset2, dataset3], "Test question")
 
                 assert len(results) == 3
                 # Should be sorted by score descending
@@ -500,7 +503,7 @@ class TestRelevanceAgent:
             with patch.object(agent, "_score_datasets_batch") as mock_batch:
                 mock_batch.side_effect = Exception("Scoring error")
 
-                results = await agent.rank([dataset1, dataset2], "Test question")
+                results, _ = await agent.rank([dataset1, dataset2], "Test question")
 
                 assert len(results) == 2
                 # Both get error score when batch fails
@@ -542,7 +545,7 @@ class TestRelevanceAgent:
 
                 mock_batch.side_effect = batch_return
 
-                results = await agent.rank(datasets, "Test question")
+                results, _ = await agent.rank(datasets, "Test question")
 
                 assert len(results) == 12
                 # Batch size is 10: 2 calls (10 + 2)
@@ -573,7 +576,7 @@ class TestRelevanceAgent:
             with patch.object(agent, "_score_datasets_batch") as mock_batch:
                 mock_batch.return_value = [(85.0, "Relevant", ["12345678", "23456789"])]
 
-                results = await agent.rank([dataset], "Test question")
+                results, _ = await agent.rank([dataset], "Test question")
 
                 assert len(results) == 1
                 assert len(results[0].cited_papers) <= 10
@@ -606,11 +609,14 @@ class TestRelevanceAgent:
             with patch.object(agent, "_score_datasets_batch") as mock_batch:
                 mock_batch.return_value = [(85.0, "Relevant", ["12345678"])]
 
-                await agent.rank([dataset], "What is the role of T cells in cancer?")
+                _, returned_context = await agent.rank(
+                    [dataset], "What is the role of T cells in cancer?"
+                )
 
                 # Verify batch scoring was called with literature context (third positional arg)
                 call_args = mock_batch.call_args
                 assert call_args[0][2] == literature_context
+                assert returned_context == literature_context
 
     @pytest.mark.integration
     @pytest.mark.asyncio
@@ -666,7 +672,7 @@ class TestRelevanceAgent:
         with patch.object(agent.llm, "acomplete") as mock_acomplete:
             mock_acomplete.return_value = """DATASET 1: SCORE=85 | This dataset is highly relevant because it focuses on T cells in cancer, which directly addresses the research question."""
 
-            results = await agent.rank([dataset], research_question)
+            results, _ = await agent.rank([dataset], research_question)
 
             assert len(results) == 1
             assert results[0].dataset == dataset

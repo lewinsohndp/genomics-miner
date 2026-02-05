@@ -234,7 +234,7 @@ DATASET 2: SCORE=<number> | <rationale>
 
     async def rank(
         self, datasets: list[DatasetMetadata], research_question: str
-    ) -> list[RankedResult]:
+    ) -> tuple[list[RankedResult], dict[str, Any]]:
         """
         Rank datasets by relevance to research question using literature context.
 
@@ -243,10 +243,12 @@ DATASET 2: SCORE=<number> | <rationale>
             research_question: Research question to evaluate against
 
         Returns:
-            List of ranked results with scores and rationale, sorted by relevance score (descending)
+            Tuple of (ranked results sorted by score descending, literature context dict
+            with "answer", "context", "citations" for display as relevance criteria summary)
         """
+        empty_context: dict[str, Any] = {"answer": "", "context": "", "citations": []}
         if not datasets:
-            return []
+            return [], empty_context
 
         if not research_question or not research_question.strip():
             # If no research question, return datasets with neutral scores
@@ -259,7 +261,7 @@ DATASET 2: SCORE=<number> | <rationale>
                     cited_papers=[],
                 )
                 for d in datasets
-            ]
+            ], empty_context
 
         logger.info(f"Ranking {len(datasets)} datasets for question: {research_question}")
 
@@ -319,4 +321,4 @@ DATASET 2: SCORE=<number> | <rationale>
         top_score = ranked_results[0].relevance_score if ranked_results else "N/A"
         logger.info(f"Ranked {len(ranked_results)} datasets, top score: {top_score}")
 
-        return ranked_results
+        return ranked_results, literature_context

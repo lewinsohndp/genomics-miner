@@ -438,6 +438,8 @@ def main():
                     "total_ranked": result_data.get("total_ranked", 0),
                     "errors": None,
                     "search_queries": search_queries,
+                    "relevance_criteria_summary": result_data.get("relevance_criteria_summary"),
+                    "relevance_citations": result_data.get("relevance_citations"),
                 }
 
         except httpx.HTTPStatusError as e:
@@ -520,6 +522,22 @@ def main():
                         for source_name, query_str in search_queries.items():
                             st.markdown(f"**{source_name.upper()}**")
                             st.code(query_str, language=None)
+
+            # Relevance criteria summary (what the relevance LLM looked for, from PaperQA2)
+            relevance_summary = metadata.get("relevance_criteria_summary") if metadata else None
+            relevance_citations = metadata.get("relevance_citations") if metadata else None
+            if relevance_summary:
+                st.subheader("📚 What we looked for (relevance criteria)")
+                st.caption(
+                    "Summary from the literature (PaperQA2) used to rank datasets by relevance to your research question."
+                )
+                st.info(relevance_summary)
+                if relevance_citations:
+                    st.markdown("**Literature citations (PMIDs):**")
+                    for pmid in relevance_citations[:10]:
+                        st.markdown(f"- [PMID {pmid}](https://pubmed.ncbi.nlm.nih.gov/{pmid})")
+                    if len(relevance_citations) > 10:
+                        st.caption(f"... and {len(relevance_citations) - 10} more.")
 
             # Export options
             st.subheader("📥 Export Results")
