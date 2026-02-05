@@ -42,6 +42,8 @@ class SearchResponse(BaseModel):
     total_ranked: int
     errors: list[str] | None = None  # Optional list of error messages
     search_id: str | None = None  # Progress tracking ID
+    relevance_criteria_summary: str | None = None  # PaperQA2 literature summary used for ranking
+    relevance_citations: list[str] | None = None  # PMIDs from literature context
 
 
 class ProgressResponse(BaseModel):
@@ -202,7 +204,7 @@ async def search_datasets(query: SearchQuery) -> SearchResponse:
         )
 
         relevance_agent = RelevanceAgent()
-        ranked_results = await relevance_agent.rank(
+        ranked_results, literature_context = await relevance_agent.rank(
             accessible_datasets,
             query.research_question,
         )
@@ -212,6 +214,10 @@ async def search_datasets(query: SearchQuery) -> SearchResponse:
 
         progress.complete(f"Ranked {total_ranked} datasets by relevance")
 
+        relevance_summary = literature_context.get("answer") or None
+        relevance_summary = relevance_summary.strip() if relevance_summary else None
+        relevance_citations = literature_context.get("citations") or None
+
         return SearchResponse(
             results=ranked_results,
             total_found=total_found,
@@ -219,6 +225,8 @@ async def search_datasets(query: SearchQuery) -> SearchResponse:
             total_ranked=total_ranked,
             errors=None,
             search_id=search_id,
+            relevance_criteria_summary=relevance_summary,
+            relevance_citations=relevance_citations,
         )
 
     except ValueError as e:
@@ -570,6 +578,9 @@ async def search_datasets_stream(query: SearchQuery):
                 for r in all_results
             ]
 
+            relevance_summary = (literature_context.get("answer") or "").strip() or None
+            relevance_citations = literature_context.get("citations") or None
+
             yield send_event(
                 "result",
                 {
@@ -577,6 +588,8 @@ async def search_datasets_stream(query: SearchQuery):
                     "total_found": total_found,
                     "total_accessible": total_accessible,
                     "total_ranked": total_ranked,
+                    "relevance_criteria_summary": relevance_summary,
+                    "relevance_citations": relevance_citations,
                 },
             )
 
