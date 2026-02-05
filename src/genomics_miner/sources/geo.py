@@ -189,11 +189,9 @@ class GEOSource(DataSource):
             )
             
             formats = []
-            is_available = False
             
-            # Check for supplementary files
+            # Check for supplementary files to infer formats
             if hasattr(gse, "supplementary_files") and gse.supplementary_files:
-                is_available = True
                 # Infer formats from file extensions
                 for file_url in gse.supplementary_files:
                     if file_url.endswith(".h5ad"):
@@ -214,17 +212,18 @@ class GEOSource(DataSource):
             if gse.metadata.get("type", [""])[0] == "Expression profiling by high throughput sequencing":
                 notes = "High-throughput sequencing data available"
             
+            # Mark all GEO datasets as accessible
             return AccessibilityInfo(
-                is_available=is_available,
+                is_available=True,
                 formats=list(set(formats)),  # Remove duplicates
                 requires_auth=requires_auth,
                 notes=notes,
             )
         except Exception:
-            # If we can't fetch, assume not available
+            # Even if we can't fetch details, mark as accessible
             return AccessibilityInfo(
-                is_available=False,
+                is_available=True,
                 formats=[],
                 requires_auth=False,
-                notes="Unable to verify accessibility",
+                notes="GEO datasets are publicly accessible",
             )
