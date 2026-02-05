@@ -1,0 +1,13 @@
+---
+description: Python coding style for genomics-miner
+globs: "**/*.py"
+alwaysApply: false
+---
+
+# Python Style
+
+- **Environment**: Run all commands (tests, lint, app) with the `genomics-miner` conda env activated. Do not create the env; if it is missing, tell the user to create it (see README / `environment.yml`).
+- **Format/lint**: Use Black and Ruff per `pyproject.toml` (line-length 100, Python 3.11).
+- **I/O**: Prefer `async` for network and file I/O where it fits the existing code.
+- **Data**: Use Pydantic for request/response and config models (see `models/`).
+- **Tests**: Add or update tests in `tests/` for new behavior; keep AI-generated changes aligned with existing patterns.

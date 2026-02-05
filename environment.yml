@@ -1,0 +1,14 @@
+# Conda environment for genomics-miner. Use this to isolate the project from your
+# system and other environments. All use and development should happen inside this env.
+#
+# Create:  conda env create -f environment.yml
+# Activate: conda activate genomics-miner
+# Then:    pip install -e ".[local]"   # or ".[dev]" for development
+
+name: genomics-miner
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - pip

@@ -1,0 +1,22 @@
+---
+description: Project context and structure for genomics-miner
+alwaysApply: true
+---
+
+# Genomics Miner — Project Context
+
+This app uses a **three-stage LLM agent pipeline**: (1) Search — queries data sources with tissue/cell type filtering; (2) Accessibility — screens for data availability and formats; (3) Relevance — ranks by research question using literature-informed analysis (PaperQA2).
+
+**Layout of `src/genomics_miner/`**:
+- `sources/` — Data source connectors. New sources must implement the `DataSource` ABC in `sources/base.py` (`search()`, `check_accessibility()`).
+- `agents/` — LLM agents (search_agent, accessibility_agent, relevance_agent). They use the shared `llm_provider.py` (LiteLLM wrapper).
+- `models/` — Pydantic schemas (query, dataset, result).
+- `api/routes.py` — FastAPI routes. Entry is `main.py`.
+- `config.py` — Settings; override via `.env`.
+
+Tests live in `tests/`; run with `pytest` (or `pytest -m "not integration"` to skip network tests).
+
+**Conda environment**: All work (including AI-suggested commands) must use the project’s `genomics-miner` conda env. Do not create the env yourself.
+
+- When suggesting or running terminal commands (pytest, black, ruff, streamlit, `genomics-miner-api`), assume the env is already activated, or tell the user to run `conda activate genomics-miner` first.
+- If the env does not exist yet (e.g. the user gets "conda: command not found" or "environment not found"), report this to the user: they need to create the env themselves using the instructions in the README (clone → `conda env create -f environment.yml` → activate → `pip install -e ".[dev]"`). Do not run `conda env create` for them.

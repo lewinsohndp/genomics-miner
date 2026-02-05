@@ -21,36 +21,33 @@ Genomics Dataset Miner uses a three-stage LLM agent pipeline to help researchers
 
 ## Installation
 
+Use and development of this project should happen **inside the `genomics-miner` conda environment** so your system and other environments stay isolated. All commands below (running the app, tests, lint) assume this env is activated.
+
 ### Prerequisites
 
-- Python 3.11 or higher
+- [Conda](https://docs.conda.io/en/latest/miniconda.html) or Miniconda
 - (Optional) [Ollama](https://ollama.ai/) installed for local LLM inference
 
 ### Setup
 
-1. Clone the repository:
+1. Clone the repository and enter the project directory:
 ```bash
-git clone https://github.com/yourusername/genomics-miner.git
+git clone https://github.com/lewinsohndp/genomics-miner.git
 cd genomics-miner
 ```
 
-2. Create a virtual environment:
+2. Create and activate the conda environment:
 ```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+conda env create -f environment.yml
+conda activate genomics-miner
 ```
 
-3. Install dependencies:
-```bash
-pip install -e .
-```
-
-For local LLM support with Ollama:
+3. Install the package (editable) with pip:
 ```bash
 pip install -e ".[local]"
 ```
 
-For development:
+For development (tests, lint, type-checking):
 ```bash
 pip install -e ".[dev]"
 ```
@@ -228,7 +225,7 @@ MIT License - see LICENSE file for details
 
 ## Contributing
 
-Contributions welcome! Please open an issue or submit a pull request.
+Contributions welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, code standards, and how to use AI assistants when contributing. Please open an issue or submit a pull request.
 
 ## Acknowledgments
 
