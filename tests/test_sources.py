@@ -1,6 +1,7 @@
 """Tests for data source connectors (MVP: GEO only)."""
 
 import pytest
+
 from genomics_miner.models.dataset import AccessibilityInfo, DatasetMetadata
 from genomics_miner.sources import DataSource, GEOSource
 

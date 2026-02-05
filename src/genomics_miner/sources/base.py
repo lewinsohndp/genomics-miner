@@ -10,7 +10,11 @@ class DataSource(ABC):
 
     @abstractmethod
     async def search(
-        self, data_type: str, keywords: list[str], tissue: str | None = None, cell_type: str | None = None
+        self,
+        data_type: str,
+        keywords: list[str],
+        tissue: str | None = None,
+        cell_type: str | None = None,
     ) -> list[DatasetMetadata]:
         """
         Search for datasets matching criteria.

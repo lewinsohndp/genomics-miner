@@ -1,7 +1,6 @@
 """Accessibility screener agent for checking data availability."""
 
 import asyncio
-from typing import Any
 
 from genomics_miner.agents.llm_provider import LLMProvider
 from genomics_miner.config import settings
@@ -72,9 +71,7 @@ class AccessibilityAgent:
 
             # Use LLM to interpret ambiguous metadata if needed
             if self._needs_llm_interpretation(accessibility_info, dataset):
-                accessibility_info = await self._interpret_with_llm(
-                    accessibility_info, dataset
-                )
+                accessibility_info = await self._interpret_with_llm(accessibility_info, dataset)
 
             dataset.accessibility = accessibility_info
 
@@ -151,9 +148,7 @@ class AccessibilityAgent:
         ]
 
         notes_lower = accessibility_info.notes.lower()
-        has_ambiguous_notes = any(
-            keyword in notes_lower for keyword in ambiguous_keywords
-        )
+        has_ambiguous_notes = any(keyword in notes_lower for keyword in ambiguous_keywords)
 
         # If formats are missing but dataset claims to be available, might need interpretation
         missing_formats = (
@@ -210,7 +205,11 @@ Respond in JSON format:
             messages = [
                 {
                     "role": "system",
-                    "content": "You are an expert in genomics data repositories and accessibility. Analyze dataset accessibility information and provide clear, accurate assessments.",
+                    "content": (
+                        "You are an expert in genomics data repositories and accessibility. "
+                        "Analyze dataset accessibility information and provide clear, "
+                        "accurate assessments."
+                    ),
                 },
                 {"role": "user", "content": prompt},
             ]
@@ -235,20 +234,24 @@ Respond in JSON format:
                         if brace_count == 0:
                             json_end = i + 1
                             break
-                
+
                 if json_end > json_start:
                     json_str = response[json_start:json_end]
                     try:
                         parsed = json.loads(json_str)
                         return AccessibilityInfo(
-                            is_available=parsed.get("is_available", accessibility_info.is_available),
+                            is_available=parsed.get(
+                                "is_available", accessibility_info.is_available
+                            ),
                             formats=parsed.get("formats", accessibility_info.formats),
-                            requires_auth=parsed.get("requires_auth", accessibility_info.requires_auth),
+                            requires_auth=parsed.get(
+                                "requires_auth", accessibility_info.requires_auth
+                            ),
                             notes=parsed.get("notes", accessibility_info.notes),
                         )
                     except json.JSONDecodeError:
                         pass  # Fall through to error handling
-            
+
             # If JSON parsing fails, return original with updated notes
             return AccessibilityInfo(
                 is_available=accessibility_info.is_available,

@@ -39,7 +39,8 @@ class SearchAgent:
 
         Args:
             data_type: Type of genomics data
-            must_haves: Optional strict requirements (modality, species, cell type, tissue; free text)
+            must_haves: Optional strict requirements (modality, species, cell type, tissue;
+                free text)
             research_question: Optional research question for narrowing and ranking
             source_list: Optional list of specific sources to search (defaults to all enabled)
 
@@ -60,14 +61,14 @@ class SearchAgent:
             keywords=keywords,
             research_question=research_question,
         )
-        
+
         # Use tissue and cell type as-is (no ontology mapping)
         mapped_tissue = extracted_info.get("tissue")
         mapped_cell_type = extracted_info.get("cell_type")
-        
+
         # Determine which sources to query
         sources_to_query = self._get_sources_to_query(source_list)
-        
+
         # Query all sources in parallel
         logger.info(f"Searching {len(sources_to_query)} sources: {list(sources_to_query.keys())}")
         search_tasks = []
@@ -82,10 +83,10 @@ class SearchAgent:
                 research_question=research_question,
             )
             search_tasks.append(task)
-        
+
         # Wait for all searches to complete
         results_lists = await asyncio.gather(*search_tasks, return_exceptions=True)
-        
+
         # Flatten results and handle exceptions
         all_datasets = []
         source_errors = []
@@ -100,13 +101,13 @@ class SearchAgent:
             source_successes.append(source_name)
             all_datasets.extend(result)
             logger.info(f"Source {source_name} returned {len(result)} datasets")
-        
+
         # Log search status
         if source_successes:
             logger.info(f"Successful sources: {source_successes}")
         if source_errors:
             logger.warning(f"Failed sources: {len(source_errors)}")
-        
+
         # If all sources failed, raise an informative error
         if not all_datasets and source_errors and not source_successes:
             error_summary = "\n".join(f"  - {err}" for err in source_errors)
@@ -118,14 +119,16 @@ class SearchAgent:
                 "  - Missing API keys (check .env file)\n"
                 "  - Data source API outages"
             )
-        
+
         # If some sources succeeded but returned no results, that's not an error
         # Just log it for debugging
-        
+
         # Deduplicate results
         deduplicated = self._deduplicate_datasets(all_datasets)
-        
-        logger.info(f"Found {len(all_datasets)} total datasets, {len(deduplicated)} after deduplication")
+
+        logger.info(
+            f"Found {len(all_datasets)} total datasets, {len(deduplicated)} after deduplication"
+        )
         return deduplicated
 
     async def parse_must_haves(self, must_haves: str | None) -> dict[str, Any]:
@@ -153,14 +156,20 @@ class SearchAgent:
 
         text = must_haves.strip()
         prompt_parts = [
-            "Parse this 'must haves' requirement for a genomics dataset search into structured fields.",
+            (
+                "Parse this 'must haves' requirement for a genomics dataset search "
+                "into structured fields."
+            ),
             "",
             f"Must haves: {text}",
             "",
             "Extract:",
             "- tissue: tissue or organ (e.g., lung, brain). Use null if not specified.",
             "- cell_type: cell type (e.g., T cells, macrophages). Use null if not specified.",
-            "- keywords: array of other important terms (species like human/mouse, modality, or other filters). Use [] if none.",
+            (
+                "- keywords: array of other important terms (species like human/mouse, "
+                "modality, or other filters). Use [] if none."
+            ),
             "",
             "Respond with JSON only:",
             '{"tissue": "... or null", "cell_type": "... or null", "keywords": ["...", "..."]}',
@@ -168,7 +177,10 @@ class SearchAgent:
         prompt = "\n".join(prompt_parts)
         try:
             messages = [
-                {"role": "system", "content": "You extract structured search criteria. Respond with valid JSON only."},
+                {
+                    "role": "system",
+                    "content": "You extract structured search criteria. Respond with valid JSON only.",
+                },
                 {"role": "user", "content": prompt},
             ]
             response = await self.llm.acomplete(messages, temperature=0.1)
@@ -187,7 +199,9 @@ class SearchAgent:
             keywords = list(kw) if isinstance(kw, list) else []
             return {"tissue": tissue, "cell_type": cell_type, "keywords": keywords}
         except Exception as e:
-            logger.warning(f"Failed to parse must_haves with LLM: {e}. Using comma-split as keywords.")
+            logger.warning(
+                f"Failed to parse must_haves with LLM: {e}. Using comma-split as keywords."
+            )
             keywords = [k.strip() for k in text.split(",") if k.strip()]
             return {"tissue": None, "cell_type": None, "keywords": keywords}
 
@@ -201,14 +215,14 @@ class SearchAgent:
     ) -> dict[str, Any]:
         """
         Use LLM to extract structured information from natural language query.
-        
+
         Args:
             data_type: Data type specification
             tissue: Tissue/organ specification
             cell_type: Cell type specification
             keywords: Search keywords
             research_question: Research question for context
-            
+
         Returns:
             Dictionary with extracted data_type, tissue, cell_type, and keywords
         """
@@ -221,7 +235,7 @@ class SearchAgent:
                 "cell_type": cell_type,
                 "keywords": keywords,
             }
-        
+
         # Build prompt for LLM to extract structured information
         prompt_parts = [
             "Extract structured information from this genomics dataset search query.",
@@ -232,36 +246,43 @@ class SearchAgent:
             f"- Cell type: {cell_type or 'not specified'}",
             f"- Keywords: {', '.join(keywords) if keywords else 'none'}",
         ]
-        
+
         if research_question:
-            prompt_parts.extend([
+            prompt_parts.extend(
+                [
+                    "",
+                    f"Research question: {research_question}",
+                    "",
+                    "From the research question, extract any additional:",
+                    "- Data type specifications (e.g., scRNA-seq, ATAC-seq, multiome)",
+                    "- Tissue/organ mentions (e.g., lung, brain, tumor microenvironment)",
+                    "- Cell type mentions (e.g., T cells, macrophages, neurons)",
+                    "- Additional relevant keywords",
+                ]
+            )
+
+        prompt_parts.extend(
+            [
                 "",
-                f"Research question: {research_question}",
-                "",
-                "From the research question, extract any additional:",
-                "- Data type specifications (e.g., scRNA-seq, ATAC-seq, multiome)",
-                "- Tissue/organ mentions (e.g., lung, brain, tumor microenvironment)",
-                "- Cell type mentions (e.g., T cells, macrophages, neurons)",
-                "- Additional relevant keywords",
-            ])
-        
-        prompt_parts.extend([
-            "",
-            "Respond with a JSON object containing:",
-            '{"data_type": "...", "tissue": "...", "cell_type": "...", "keywords": ["...", "..."]}',
-            "Use null for unspecified fields. Keep keywords as an array.",
-        ])
-        
+                "Respond with a JSON object containing:",
+                '{"data_type": "...", "tissue": "...", "cell_type": "...", "keywords": ["...", "..."]}',
+                "Use null for unspecified fields. Keep keywords as an array.",
+            ]
+        )
+
         prompt = "\n".join(prompt_parts)
-        
+
         try:
             messages = [
-                {"role": "system", "content": "You are a helpful assistant that extracts structured information from genomics research queries. Always respond with valid JSON only."},
+                {
+                    "role": "system",
+                    "content": "You are a helpful assistant that extracts structured information from genomics research queries. Always respond with valid JSON only.",
+                },
                 {"role": "user", "content": prompt},
             ]
-            
+
             response = await self.llm.acomplete(messages, temperature=0.1)
-            
+
             # Parse JSON response
             # Try to extract JSON from response (in case LLM adds extra text)
             response = response.strip()
@@ -272,29 +293,33 @@ class SearchAgent:
             if response.endswith("```"):
                 response = response[:-3]
             response = response.strip()
-            
+
             extracted = json.loads(response)
-            
+
             # Merge with explicit values (explicit takes precedence)
             # Handle None values properly
             extracted_keywords = extracted.get("keywords") or []
             if not isinstance(extracted_keywords, list):
                 extracted_keywords = []
-            
+
             result = {
                 "data_type": data_type or extracted.get("data_type") or None,
                 "tissue": tissue or extracted.get("tissue") or None,
                 "cell_type": cell_type or extracted.get("cell_type") or None,
                 "keywords": list(set(keywords + extracted_keywords)),
             }
-            
+
             return result
-            
+
         except Exception as e:
             error_msg = str(e)
             logger.warning(f"Failed to extract query info with LLM: {e}. Using provided values.")
             # If it's a connection/configuration error, raise it so user knows
-            if "not running" in error_msg.lower() or "api key" in error_msg.lower() or "connection" in error_msg.lower():
+            if (
+                "not running" in error_msg.lower()
+                or "api key" in error_msg.lower()
+                or "connection" in error_msg.lower()
+            ):
                 raise RuntimeError(
                     f"LLM provider ({self.llm.provider}/{self.llm.model}) is not available: {error_msg}\n\n"
                     "Please check:\n"
@@ -313,19 +338,19 @@ class SearchAgent:
     def _expand_search_term(self, term: str) -> list[str]:
         """
         Expand a search term to include common variations.
-        
+
         Args:
             term: Original search term
-            
+
         Returns:
             List of term variations to search for
         """
         if not term:
             return []
-        
+
         variations = [term]
         term_lower = term.lower()
-        
+
         # Add singular/plural variations
         if term_lower.endswith("s") and len(term_lower) > 2:
             # "T cells" -> "T cell"
@@ -333,7 +358,7 @@ class SearchAgent:
         elif not term_lower.endswith("s"):
             # "T cell" -> "T cells"
             variations.append(term + "s")
-        
+
         # Common cell type variations
         if "cell" in term_lower:
             # "T cell" -> "T-cell", "Tcell"
@@ -341,32 +366,28 @@ class SearchAgent:
             variations.append(f"{base}-cell")
             variations.append(f"{base}cell")
             variations.append(base)  # Just the type without "cell"
-        
+
         # Add hyphenated variations
         if " " in term:
             variations.append(term.replace(" ", "-"))
         if "-" in term:
             variations.append(term.replace("-", " "))
-        
+
         return list(set(variations))
 
     def _get_sources_to_query(self, source_list: list[str] | None) -> dict[str, Any]:
         """
         Get dictionary of sources to query based on source_list and enabled sources.
-        
+
         Args:
             source_list: Optional list of source names to query
-            
+
         Returns:
             Dictionary mapping source names to source instances
         """
         if source_list:
             # Filter to only requested sources that are enabled
-            return {
-                name: source
-                for name, source in self.sources.items()
-                if name in source_list
-            }
+            return {name: source for name, source in self.sources.items() if name in source_list}
         else:
             # Use all enabled sources
             return self.sources
@@ -381,91 +402,98 @@ class SearchAgent:
     ) -> str:
         """
         Use LLM to generate an optimized GEO search query.
-        
+
         Args:
             data_type: Data type specification
             tissue: Tissue/organ specification
             cell_type: Cell type specification
             keywords: Search keywords
             research_question: Research question for context
-            
+
         Returns:
             Optimized GEO search query string
         """
         prompt_parts = [
             "Generate an optimized search query for NCBI GEO (Gene Expression Omnibus) database.",
         ]
-        
+
         # Put research question first and prominently if provided - it's the primary context
         if research_question:
-            prompt_parts.extend([
+            prompt_parts.extend(
+                [
+                    "",
+                    f"RESEARCH QUESTION: {research_question}",
+                    "",
+                    "The research question above is the PRIMARY context. Extract ALL relevant concepts from it,",
+                    "including expanding any abbreviations or acronyms to their full forms.",
+                ]
+            )
+
+        prompt_parts.extend(
+            [
                 "",
-                f"RESEARCH QUESTION: {research_question}",
+                "Additional search parameters:",
+                f"- Data type: {data_type or 'not specified'}",
+                f"- Tissue/organ: {tissue or 'not specified'}",
+                f"- Cell type: {cell_type or 'not specified'}",
+                f"- Keywords: {', '.join(keywords) if keywords else 'none'}",
                 "",
-                "The research question above is the PRIMARY context. Extract ALL relevant concepts from it,",
-                "including expanding any abbreviations or acronyms to their full forms.",
-            ])
-        
-        prompt_parts.extend([
-            "",
-            "Additional search parameters:",
-            f"- Data type: {data_type or 'not specified'}",
-            f"- Tissue/organ: {tissue or 'not specified'}",
-            f"- Cell type: {cell_type or 'not specified'}",
-            f"- Keywords: {', '.join(keywords) if keywords else 'none'}",
-            "",
-            "Guidelines for GEO queries:",
-            "- CRITICAL: Extract ALL concepts from the research question, including:",
-            "  * Diseases, conditions, or pathogens (expand abbreviations: TB→tuberculosis, HIV→human immunodeficiency virus, etc.)",
-            "  * Biological processes or responses being studied",
-            "  * Cell types, tissues, or organs mentioned",
-            "- Use [All Fields] for general text search terms",
-            "- Use OR to combine synonyms and related terms (e.g., 'T cells' OR 'T lymphocytes')",
-            "- Use AND to combine different concepts",
-            "- Include common synonyms and variations",
-            "- For diseases: include the pathogen name, disease name, and common abbreviations",
-            "  (e.g., for TB: 'tuberculosis' OR 'Mycobacterium tuberculosis' OR 'TB' OR 'Mtb')",
-            "- For cell types, include both singular and plural forms",
-            "- Do NOT use field-specific filters like [Organism] or [Title] - use [All Fields] for everything",
-            "",
-            "Return ONLY the search query string, nothing else. Do not include explanations.",
-            "",
-            "Example - Research question: 'How do T cells respond to TB?'",
-            'Output: ("single cell"[All Fields] OR "scRNA-seq"[All Fields]) AND ("T cells"[All Fields] OR "T lymphocytes"[All Fields] OR "CD3+"[All Fields]) AND ("tuberculosis"[All Fields] OR "Mycobacterium tuberculosis"[All Fields] OR "TB"[All Fields] OR "Mtb"[All Fields])',
-        ])
-        
+                "Guidelines for GEO queries:",
+                "- CRITICAL: Extract ALL concepts from the research question, including:",
+                "  * Diseases, conditions, or pathogens (expand abbreviations: TB→tuberculosis, HIV→human immunodeficiency virus, etc.)",
+                "  * Biological processes or responses being studied",
+                "  * Cell types, tissues, or organs mentioned",
+                "- Use [All Fields] for general text search terms",
+                "- Use OR to combine synonyms and related terms (e.g., 'T cells' OR 'T lymphocytes')",
+                "- Use AND to combine different concepts",
+                "- Include common synonyms and variations",
+                "- For diseases: include the pathogen name, disease name, and common abbreviations",
+                "  (e.g., for TB: 'tuberculosis' OR 'Mycobacterium tuberculosis' OR 'TB' OR 'Mtb')",
+                "- For cell types, include both singular and plural forms",
+                "- Do NOT use field-specific filters like [Organism] or [Title] - use [All Fields] for everything",
+                "",
+                "Return ONLY the search query string, nothing else. Do not include explanations.",
+                "",
+                "Example - Research question: 'How do T cells respond to TB?'",
+                'Output: ("single cell"[All Fields] OR "scRNA-seq"[All Fields]) AND ("T cells"[All Fields] OR "T lymphocytes"[All Fields] OR "CD3+"[All Fields]) AND ("tuberculosis"[All Fields] OR "Mycobacterium tuberculosis"[All Fields] OR "TB"[All Fields] OR "Mtb"[All Fields])',
+            ]
+        )
+
         prompt = "\n".join(prompt_parts)
-        
+
         try:
             messages = [
-                {"role": "system", "content": "You are an expert at constructing database search queries for genomics research. Generate precise, effective GEO search queries."},
+                {
+                    "role": "system",
+                    "content": "You are an expert at constructing database search queries for genomics research. Generate precise, effective GEO search queries.",
+                },
                 {"role": "user", "content": prompt},
             ]
-            
+
             response = await self.llm.acomplete(messages, temperature=0.1)
             query = response.strip()
-            
+
             # Clean up any markdown formatting the LLM might add
             if query.startswith("```"):
                 query = query.split("\n", 1)[1] if "\n" in query else query[3:]
             if query.endswith("```"):
                 query = query[:-3]
             query = query.strip()
-            
+
             # Remove any quotes wrapping the entire query
             if query.startswith('"') and query.endswith('"'):
                 query = query[1:-1]
             if query.startswith("'") and query.endswith("'"):
                 query = query[1:-1]
-            
+
             logger.info(f"LLM-generated GEO query: {query}")
             return query
-            
+
         except Exception as e:
             logger.warning(f"Failed to generate GEO query with LLM: {e}. Using fallback.")
             # Fallback to a simple query construction
             return self._build_fallback_geo_query(data_type, tissue, cell_type, keywords)
-    
+
     def _build_fallback_geo_query(
         self,
         data_type: str,
@@ -475,23 +503,23 @@ class SearchAgent:
     ) -> str:
         """Build a simple fallback GEO query when LLM is unavailable."""
         query_parts = []
-        
+
         if data_type:
             query_parts.append(f'"{data_type}"[All Fields]')
-        
+
         if tissue:
             query_parts.append(f'"{tissue}"[All Fields]')
-        
+
         if cell_type:
             query_parts.append(f'"{cell_type}"[All Fields]')
-        
+
         if keywords:
             keyword_terms = [f'"{kw}"[All Fields]' for kw in keywords]
             if len(keyword_terms) > 1:
                 query_parts.append(f'({" OR ".join(keyword_terms)})')
             else:
                 query_parts.extend(keyword_terms)
-        
+
         return " AND ".join(query_parts) if query_parts else "single cell[All Fields]"
 
     async def _search_source(
@@ -506,7 +534,7 @@ class SearchAgent:
     ) -> list[DatasetMetadata]:
         """
         Search a single data source.
-        
+
         Args:
             source: Data source instance
             source_name: Name of the source
@@ -515,7 +543,7 @@ class SearchAgent:
             tissue: Tissue filter
             cell_type: Cell type filter
             research_question: Original research question for context
-            
+
         Returns:
             List of datasets from this source
         """
@@ -539,10 +567,10 @@ class SearchAgent:
                 )
                 logger.info(f"Found {len(results)} datasets from {source_name}")
                 return results
-            
+
             # For other sources, expand keywords with cell type and tissue variations
             expanded_keywords = list(keywords) if keywords else []
-            
+
             # Add cell type variations to keywords for better text search coverage
             if cell_type:
                 cell_type_variations = self._expand_search_term(cell_type)
@@ -550,20 +578,20 @@ class SearchAgent:
                 for variation in cell_type_variations[:3]:  # Limit to avoid too many terms
                     if variation not in expanded_keywords:
                         expanded_keywords.append(variation)
-            
+
             # Add tissue variations to keywords
             if tissue:
                 tissue_variations = self._expand_search_term(tissue)
                 for variation in tissue_variations[:2]:
                     if variation not in expanded_keywords:
                         expanded_keywords.append(variation)
-            
+
             logger.debug(
                 f"Searching {source_name} with data_type={data_type}, "
                 f"tissue={tissue}, cell_type={cell_type}, "
                 f"keywords={expanded_keywords}"
             )
-            
+
             results = await source.search(
                 data_type=data_type,
                 keywords=expanded_keywords,
@@ -580,30 +608,30 @@ class SearchAgent:
     def _deduplicate_datasets(self, datasets: list[DatasetMetadata]) -> list[DatasetMetadata]:
         """
         Deduplicate datasets that appear in multiple sources.
-        
+
         Datasets are considered duplicates if they have:
         - Same dataset_id, OR
         - Same title and same source type (e.g., both GEO), OR
         - Same publication PMID and similar metadata
-        
+
         Args:
             datasets: List of datasets from all sources
-            
+
         Returns:
             Deduplicated list of datasets
         """
         if not datasets:
             return []
-        
+
         seen_ids: set[str] = set()
         seen_pmids: dict[str, DatasetMetadata] = {}
         deduplicated: list[DatasetMetadata] = []
-        
+
         for dataset in datasets:
             # Check by dataset_id first (most reliable)
             if dataset.dataset_id and dataset.dataset_id in seen_ids:
                 continue
-            
+
             # Check by publication PMID (same paper = same dataset)
             if dataset.publication_pmid:
                 if dataset.publication_pmid in seen_pmids:
@@ -617,10 +645,10 @@ class SearchAgent:
                         seen_pmids[dataset.publication_pmid] = dataset
                     continue
                 seen_pmids[dataset.publication_pmid] = dataset
-            
+
             # Add to results
             if dataset.dataset_id:
                 seen_ids.add(dataset.dataset_id)
             deduplicated.append(dataset)
-        
+
         return deduplicated

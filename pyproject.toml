@@ -67,8 +67,8 @@ target-version = ["py311"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-select = ["E", "F", "I", "N", "W", "UP"]
-ignore = []
+lint.select = ["E", "F", "I", "N", "W", "UP"]
+lint.ignore = ["E501"]  # Allow lines slightly over 100 for readability (long strings, docstrings)
 
 [tool.mypy]
 python_version = "3.11"

@@ -4,8 +4,8 @@ import asyncio
 import logging
 from typing import Any
 
-from Bio import Entrez
 import GEOparse
+from Bio import Entrez
 
 from genomics_miner.config import settings
 from genomics_miner.models.dataset import AccessibilityInfo, DatasetMetadata
@@ -34,9 +34,9 @@ class GEOSource(DataSource):
         custom_query: str | None = None,
     ) -> list[DatasetMetadata]:
         """Search GEO for datasets.
-        
+
         Uses NCBI Entrez API to search GEO DataSets (gds) database.
-        
+
         Args:
             data_type: Type of genomics data
             keywords: Search keywords
@@ -51,17 +51,21 @@ class GEOSource(DataSource):
         else:
             # Fallback: Build search query programmatically
             query_parts = []
-            
+
             # Add data type - use OR for common variations
             if data_type:
                 data_type_lower = data_type.lower()
                 if "scrna" in data_type_lower or "rna-seq" in data_type_lower:
-                    query_parts.append('("single cell"[All Fields] OR "scRNA-seq"[All Fields] OR "single-cell RNA"[All Fields] OR "10x Genomics"[All Fields])')
+                    query_parts.append(
+                        '("single cell"[All Fields] OR "scRNA-seq"[All Fields] OR "single-cell RNA"[All Fields] OR "10x Genomics"[All Fields])'
+                    )
                 elif "atac" in data_type_lower:
-                    query_parts.append('("ATAC-seq"[All Fields] OR "scATAC"[All Fields] OR "chromatin accessibility"[All Fields])')
+                    query_parts.append(
+                        '("ATAC-seq"[All Fields] OR "scATAC"[All Fields] OR "chromatin accessibility"[All Fields])'
+                    )
                 else:
                     query_parts.append(f'"{data_type}"[All Fields]')
-            
+
             # Combine keywords and cell_type and tissue into one OR group for flexibility
             search_terms = []
             if keywords:
@@ -76,32 +80,31 @@ class GEOSource(DataSource):
                     search_terms.append(cell_type[:-5])
             if tissue:
                 search_terms.append(tissue)
-            
+
             if search_terms:
                 # Use OR for more flexible matching
                 term_queries = [f'"{term}"[All Fields]' for term in search_terms]
                 query_parts.append(f'({" OR ".join(term_queries)})')
-            
+
             query = " AND ".join(query_parts) if query_parts else "single cell[All Fields]"
-        
+
         # Store the query for debugging/display purposes
         self.last_search_query = query
         logger.info(f"GEO search query: {query}")
-        
+
         # Search GEO DataSets database
         loop = asyncio.get_event_loop()
         try:
             handle = await loop.run_in_executor(
-                None,
-                lambda: Entrez.esearch(db="gds", term=query, retmax=100, retmode="xml")
+                None, lambda: Entrez.esearch(db="gds", term=query, retmax=100, retmode="xml")
             )
-            
+
             record = await loop.run_in_executor(None, Entrez.read, handle)
             handle.close()
-            
+
             ids = record.get("IdList", [])
             logger.debug(f"GEO search found {len(ids)} dataset IDs")
-            
+
             if not ids:
                 # For programmatic queries (not custom), try a broader search without the data type filter
                 if not custom_query:
@@ -113,31 +116,34 @@ class GEOSource(DataSource):
                         broader_terms.append(cell_type)
                     if tissue:
                         broader_terms.append(tissue)
-                    
+
                     if broader_terms:
                         logger.debug("Trying broader GEO search")
-                        broader_query = " OR ".join([f'"{term}"[All Fields]' for term in broader_terms])
+                        broader_query = " OR ".join(
+                            [f'"{term}"[All Fields]' for term in broader_terms]
+                        )
                         handle = await loop.run_in_executor(
                             None,
-                            lambda: Entrez.esearch(db="gds", term=broader_query, retmax=100, retmode="xml")
+                            lambda: Entrez.esearch(
+                                db="gds", term=broader_query, retmax=100, retmode="xml"
+                            ),
                         )
                         record = await loop.run_in_executor(None, Entrez.read, handle)
                         handle.close()
                         ids = record.get("IdList", [])
                         logger.debug(f"Broader GEO search found {len(ids)} dataset IDs")
-                
+
                 if not ids:
                     return []
-            
+
             # Fetch summaries for the datasets
             handle = await loop.run_in_executor(
-                None,
-                lambda: Entrez.esummary(db="gds", id=",".join(ids))
+                None, lambda: Entrez.esummary(db="gds", id=",".join(ids))
             )
-            
+
             summaries = await loop.run_in_executor(None, Entrez.read, handle)
             handle.close()
-            
+
             datasets = []
             for summary in summaries:
                 try:
@@ -147,10 +153,10 @@ class GEOSource(DataSource):
                 except Exception as e:
                     logger.debug(f"Failed to parse GEO summary: {e}")
                     continue
-            
+
             logger.info(f"GEO search returned {len(datasets)} datasets")
             return datasets
-            
+
         except Exception as e:
             logger.error(f"GEO search error: {e}")
             return []
@@ -161,11 +167,11 @@ class GEOSource(DataSource):
             dataset_id = summary.get("Accession", "")
             if not dataset_id:
                 return None
-            
+
             title = summary.get("title", "")
             summary_text = summary.get("summary", "")
             organism = summary.get("taxon", "")
-            
+
             # Extract sample count
             sample_count = None
             if "n_samples" in summary:
@@ -173,10 +179,10 @@ class GEOSource(DataSource):
                     sample_count = int(summary["n_samples"])
                 except (ValueError, TypeError):
                     pass
-            
+
             # Build URL
             url = f"https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc={dataset_id}"
-            
+
             # Try to get publication info
             publication_pmid = None
             if "pubmed_id" in summary and summary["pubmed_id"]:
@@ -184,7 +190,7 @@ class GEOSource(DataSource):
                     publication_pmid = str(summary["pubmed_id"])
                 except (ValueError, TypeError):
                     pass
-            
+
             return DatasetMetadata(
                 dataset_id=dataset_id,
                 source="geo",
@@ -214,11 +220,11 @@ class GEOSource(DataSource):
                 GEOparse.get_GEO,
                 geo=dataset_id,
                 destdir=None,  # Don't download, just fetch metadata
-                how="brief"  # Faster, just metadata
+                how="brief",  # Faster, just metadata
             )
-            
+
             formats = []
-            
+
             # Check for supplementary files to infer formats
             if hasattr(gse, "supplementary_files") and gse.supplementary_files:
                 # Infer formats from file extensions
@@ -233,14 +239,17 @@ class GEOSource(DataSource):
                         formats.append("txt")
                     elif "10x" in file_url.lower():
                         formats.append("10x")
-            
+
             # GEO data is generally publicly available
             requires_auth = False
-            
+
             notes = ""
-            if gse.metadata.get("type", [""])[0] == "Expression profiling by high throughput sequencing":
+            if (
+                gse.metadata.get("type", [""])[0]
+                == "Expression profiling by high throughput sequencing"
+            ):
                 notes = "High-throughput sequencing data available"
-            
+
             # Mark all GEO datasets as accessible
             return AccessibilityInfo(
                 is_available=True,

@@ -1,7 +1,7 @@
 """Progress tracking for search operations."""
 
 import time
-from typing import Any, Callable, Optional
+from typing import Any
 from uuid import uuid4
 
 # In-memory progress store (in production, use Redis or similar)
@@ -11,7 +11,7 @@ _progress_store: dict[str, dict[str, Any]] = {}
 class ProgressTracker:
     """Tracks progress of search operations."""
 
-    def __init__(self, search_id: Optional[str] = None):
+    def __init__(self, search_id: str | None = None):
         """Initialize progress tracker with optional search ID."""
         self.search_id = search_id or str(uuid4())
         self.start_time = time.time()
@@ -33,7 +33,7 @@ class ProgressTracker:
         stage: str,
         message: str,
         progress: float,
-        details: Optional[dict[str, Any]] = None,
+        details: dict[str, Any] | None = None,
     ):
         """Update progress."""
         _progress_store[self.search_id].update(
@@ -55,7 +55,7 @@ class ProgressTracker:
                 "progress": 0.0,
                 "details": {},
             }
-        
+
         progress = _progress_store[self.search_id].copy()
         elapsed = progress["current_time"] - progress["start_time"]
         progress["elapsed_seconds"] = elapsed
@@ -70,11 +70,11 @@ class ProgressTracker:
         self.update("error", f"Error: {error_message}", 0.0)
 
 
-def get_progress(search_id: str) -> Optional[dict[str, Any]]:
+def get_progress(search_id: str) -> dict[str, Any] | None:
     """Get progress for a search ID."""
     if search_id not in _progress_store:
         return None
-    
+
     progress = _progress_store[search_id].copy()
     elapsed = progress["current_time"] - progress["start_time"]
     progress["elapsed_seconds"] = elapsed

@@ -26,7 +26,9 @@ def test_llm_provider_initialization_openai():
 
 def test_llm_provider_initialization_anthropic():
     """Test LLMProvider initialization with Anthropic."""
-    provider = LLMProvider(provider="anthropic", model="claude-3-haiku-20240307", api_key="test-key")
+    provider = LLMProvider(
+        provider="anthropic", model="claude-3-haiku-20240307", api_key="test-key"
+    )
     assert provider.provider == "anthropic"
     assert provider.model == "anthropic/claude-3-haiku-20240307"
     assert provider.api_key == "test-key"
@@ -70,19 +72,19 @@ def test_llm_provider_api_key_setup():
         # Test OpenAI key setup
         if "OPENAI_API_KEY" in os.environ:
             del os.environ["OPENAI_API_KEY"]
-        provider = LLMProvider(provider="openai", model="gpt-4o-mini", api_key="test-openai-key")
+        LLMProvider(provider="openai", model="gpt-4o-mini", api_key="test-openai-key")
         assert os.environ.get("OPENAI_API_KEY") == "test-openai-key"
 
         # Test Anthropic key setup
         if "ANTHROPIC_API_KEY" in os.environ:
             del os.environ["ANTHROPIC_API_KEY"]
-        provider = LLMProvider(provider="anthropic", model="claude-3-haiku", api_key="test-anthropic-key")
+        LLMProvider(provider="anthropic", model="claude-3-haiku", api_key="test-anthropic-key")
         assert os.environ.get("ANTHROPIC_API_KEY") == "test-anthropic-key"
 
         # Test Gemini key setup
         if "GEMINI_API_KEY" in os.environ:
             del os.environ["GEMINI_API_KEY"]
-        provider = LLMProvider(provider="gemini", model="gemini-pro", api_key="test-gemini-key")
+        LLMProvider(provider="gemini", model="gemini-pro", api_key="test-gemini-key")
         assert os.environ.get("GEMINI_API_KEY") == "test-gemini-key"
     finally:
         # Restore original values
@@ -106,11 +108,11 @@ def test_llm_provider_api_key_setup():
 async def test_llm_provider_async_interface():
     """Test that async interface exists and has correct signature."""
     provider = LLMProvider(provider="ollama", model="llama3")
-    
+
     # Verify async method exists
     assert hasattr(provider, "acomplete")
     assert callable(provider.acomplete)
-    
+
     # Note: We don't actually call the LLM here to avoid requiring
     # Ollama to be running or API keys. This is just a structure test.
 
@@ -118,7 +120,7 @@ async def test_llm_provider_async_interface():
 def test_llm_provider_sync_interface():
     """Test that sync interface exists and has correct signature."""
     provider = LLMProvider(provider="ollama", model="llama3")
-    
+
     # Verify sync method exists
     assert hasattr(provider, "complete")
     assert callable(provider.complete)
@@ -128,19 +130,19 @@ def test_llm_provider_gemini_config_integration():
     """Test that Gemini provider can use API key from config settings."""
     # Save original config value
     original_gemini_key = settings.gemini_api_key
-    
+
     try:
         # Temporarily set config value
         settings.gemini_api_key = "config-gemini-key"
-        
+
         # Create provider without explicit API key - should use config
         provider = LLMProvider(provider="gemini", model="gemini-pro")
-        
+
         # Verify it uses the config key
         assert provider.api_key == "config-gemini-key"
         assert provider.provider == "gemini"
         assert provider.model == "gemini/gemini-pro"
-        
+
         # Verify environment variable is set
         assert os.environ.get("GEMINI_API_KEY") == "config-gemini-key"
     finally:

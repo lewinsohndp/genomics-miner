@@ -34,9 +34,7 @@ class RelevanceAgent:
             self.paperqa_docs = paperqa.Docs()
         return self.paperqa_docs
 
-    async def _query_literature_context(
-        self, research_question: str
-    ) -> dict[str, Any]:
+    async def _query_literature_context(self, research_question: str) -> dict[str, Any]:
         """
         Query literature using PaperQA2 to understand biological context.
 
@@ -48,17 +46,17 @@ class RelevanceAgent:
         """
         try:
             docs = self._get_paperqa_docs()
-            
+
             # Build a query that searches for relevant literature
             query = (
                 f"What is known about: {research_question}? "
                 f"Focus on experimental approaches, datasets used, and biological context."
             )
-            
+
             # Query PaperQA2 - it can search PubMed directly or use pre-added papers
             # Run in executor since PaperQA2 may not be fully async
             loop = asyncio.get_event_loop()
-            
+
             def query_papers():
                 """Query papers synchronously."""
                 try:
@@ -78,7 +76,7 @@ class RelevanceAgent:
                         result = results[-1]
                         answer = ""
                         context = ""
-                        
+
                         # Extract answer and context from result
                         if hasattr(result, "formatted_answer"):
                             answer = str(result.formatted_answer)
@@ -86,15 +84,13 @@ class RelevanceAgent:
                             answer = str(result.answer)
                         elif hasattr(result, "text"):
                             answer = str(result.text)
-                        
+
                         if hasattr(result, "context"):
                             context = str(result.context)
                         elif hasattr(result, "sources"):
                             # Build context from sources
-                            context = "\n".join([
-                                str(s) for s in result.sources[:3]
-                            ])
-                        
+                            context = "\n".join([str(s) for s in result.sources[:3]])
+
                         return {
                             "answer": answer,
                             "context": context,
@@ -103,11 +99,12 @@ class RelevanceAgent:
                     return {"answer": "", "context": "", "citations": []}
                 except Exception as e:
                     logger.warning(f"PaperQA2 query failed: {e}")
-                    # If PaperQA2 fails, return empty context (will fall back to metadata-only scoring)
+                    # If PaperQA2 fails, return empty context
+                    # (will fall back to metadata-only scoring)
                     return {"answer": "", "context": "", "citations": []}
-            
+
             return await loop.run_in_executor(None, query_papers)
-            
+
         except Exception as e:
             logger.warning(f"Literature query failed: {e}")
             return {"answer": "", "context": "", "citations": []}
@@ -137,25 +134,27 @@ class RelevanceAgent:
                         if pmid_match:
                             citations.append(pmid_match.group(1))
                     elif hasattr(source, "citation"):
-                        pmid_match = re.search(r"PMID[:\s]*(\d+)", str(source.citation), re.IGNORECASE)
+                        pmid_match = re.search(
+                            r"PMID[:\s]*(\d+)", str(source.citation), re.IGNORECASE
+                        )
                         if pmid_match:
                             citations.append(pmid_match.group(1))
-            
+
             # Also try to extract from formatted answer/context
             text_to_search = ""
             if hasattr(result, "formatted_answer"):
                 text_to_search += str(result.formatted_answer)
             if hasattr(result, "context"):
                 text_to_search += str(result.context)
-            
+
             # Extract PMIDs from text
             pmid_pattern = r"PMID[:\s]*(\d+)"
             found_pmids = re.findall(pmid_pattern, text_to_search, re.IGNORECASE)
             citations.extend(found_pmids)
-            
+
             # Deduplicate and return
             return list(set(citations))
-            
+
         except Exception as e:
             logger.debug(f"Citation extraction failed: {e}")
             return []
@@ -179,7 +178,7 @@ class RelevanceAgent:
         """
         if not datasets:
             return []
-        
+
         # Build dataset summaries
         dataset_summaries = []
         for i, dataset in enumerate(datasets):
@@ -196,14 +195,16 @@ Cells: {dataset.cell_count if dataset.cell_count else 'Unknown'}
 Description: {dataset.description[:300] if dataset.description else 'No description'}
 """
             dataset_summaries.append(summary)
-        
+
         all_datasets_text = "\n".join(dataset_summaries)
-        
+
         # Build literature context summary
         lit_context_str = ""
         if literature_context.get("answer"):
-            lit_context_str = f"\n\nRelevant Literature Context:\n{literature_context['answer'][:500]}"
-        
+            lit_context_str = (
+                f"\n\nRelevant Literature Context:\n{literature_context['answer'][:500]}"
+            )
+
         # Build LLM prompt for batch scoring
         prompt = f"""You are evaluating genomics datasets for their relevance to a research question.
 Score each dataset on a scale of 0-100 based on:
@@ -226,25 +227,31 @@ DATASET 2: SCORE=<number> | <rationale>
 """
 
         cited_pmids = literature_context.get("citations", [])
-        
+
         try:
             messages = [
                 {
                     "role": "system",
-                    "content": "You are an expert bioinformatician. Be concise but accurate in your evaluations.",
+                    "content": (
+                        "You are an expert bioinformatician. "
+                        "Be concise but accurate in your evaluations."
+                    ),
                 },
                 {"role": "user", "content": prompt},
             ]
-            
+
             response = await self.llm.acomplete(messages, temperature=0.3)
-            
+
             # Parse batch response
             results = []
             for i, dataset in enumerate(datasets):
                 # Look for pattern: DATASET N: SCORE=X | rationale
-                pattern = rf"DATASET\s*{i+1}\s*:\s*SCORE\s*=\s*(\d+(?:\.\d+)?)\s*\|\s*(.+?)(?=DATASET\s*\d+|$)"
+                pattern = (
+                    rf"DATASET\s*{i+1}\s*:\s*SCORE\s*=\s*(\d+(?:\.\d+)?)\s*\|\s*"
+                    rf"(.+?)(?=DATASET\s*\d+|$)"
+                )
                 match = re.search(pattern, response, re.IGNORECASE | re.DOTALL)
-                
+
                 if match:
                     score = float(match.group(1))
                     score = max(0.0, min(100.0, score))
@@ -255,9 +262,9 @@ DATASET 2: SCORE=<number> | <rationale>
                 else:
                     # Fallback: try simpler pattern or default
                     results.append((50.0, "Unable to parse evaluation.", []))
-            
+
             return results
-            
+
         except Exception as e:
             logger.error(f"Batch LLM scoring failed: {e}")
             # Return default scores for all datasets
@@ -278,7 +285,7 @@ DATASET 2: SCORE=<number> | <rationale>
         """
         if not datasets:
             return []
-        
+
         if not research_question or not research_question.strip():
             # If no research question, return datasets with neutral scores
             logger.warning("No research question provided, using neutral scoring")
@@ -291,36 +298,37 @@ DATASET 2: SCORE=<number> | <rationale>
                 )
                 for d in datasets
             ]
-        
+
         logger.info(f"Ranking {len(datasets)} datasets for question: {research_question}")
-        
+
         # Step 1: Query literature for biological context (1 LLM call)
         logger.info("Querying literature for biological context...")
         literature_context = await self._query_literature_context(research_question)
-        
+
         if literature_context.get("answer"):
-            logger.info(f"Retrieved literature context with {len(literature_context.get('citations', []))} citations")
+            num_citations = len(literature_context.get("citations", []))
+            logger.info(f"Retrieved literature context with {num_citations} citations")
         else:
             logger.warning("No literature context retrieved, proceeding with dataset metadata only")
-        
+
         # Step 2: Score datasets in batches (1 LLM call per batch of 10)
         # This dramatically reduces API calls: 50 datasets = 5 calls instead of 50
         logger.info("Scoring datasets in batches...")
         ranked_results = []
-        
+
         batch_size = 10  # Score 10 datasets per LLM call
-        batches = [datasets[i:i + batch_size] for i in range(0, len(datasets), batch_size)]
-        
+        batches = [datasets[i : i + batch_size] for i in range(0, len(datasets), batch_size)]
+
         logger.info(f"Processing {len(batches)} batches of up to {batch_size} datasets each")
-        
+
         for batch_idx, batch in enumerate(batches):
             logger.debug(f"Scoring batch {batch_idx + 1}/{len(batches)} ({len(batch)} datasets)")
-            
+
             try:
                 batch_results = await self._score_datasets_batch(
                     batch, research_question, literature_context
                 )
-                
+
                 for dataset, (score, rationale, cited_pmids) in zip(batch, batch_results):
                     ranked_results.append(
                         RankedResult(
@@ -342,10 +350,11 @@ DATASET 2: SCORE=<number> | <rationale>
                             cited_papers=[],
                         )
                     )
-        
+
         # Step 3: Sort by relevance score (descending)
         ranked_results.sort(key=lambda x: x.relevance_score, reverse=True)
-        
-        logger.info(f"Ranked {len(ranked_results)} datasets, top score: {ranked_results[0].relevance_score if ranked_results else 'N/A'}")
-        
+
+        top_score = ranked_results[0].relevance_score if ranked_results else "N/A"
+        logger.info(f"Ranked {len(ranked_results)} datasets, top score: {top_score}")
+
         return ranked_results

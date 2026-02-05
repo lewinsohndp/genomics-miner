@@ -1,8 +1,9 @@
 """Tests for accessibility screener agent."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import pytest
+
 from genomics_miner.agents.accessibility_agent import AccessibilityAgent
 from genomics_miner.models.dataset import AccessibilityInfo, DatasetMetadata
 
@@ -49,7 +50,7 @@ class TestAccessibilityAgent:
         geo_source = agent._sources.get("geo")
         if geo_source is None:
             pytest.skip("GEO source not enabled")
-        
+
         with patch.object(geo_source, "check_accessibility") as mock_check:
             mock_check.side_effect = [
                 AccessibilityInfo(
@@ -89,7 +90,7 @@ class TestAccessibilityAgent:
         geo_source = agent._sources.get("geo")
         if geo_source is None:
             pytest.skip("GEO source not enabled")
-        
+
         with patch.object(geo_source, "check_accessibility") as mock_check:
             mock_check.return_value = AccessibilityInfo(
                 is_available=True,
@@ -126,7 +127,10 @@ class TestAccessibilityAgent:
         assert len(results) == 0
         assert dataset.accessibility is not None
         assert dataset.accessibility.is_available is False
-        assert "Source not available" in dataset.accessibility.notes or "unknown source" in dataset.accessibility.notes.lower()
+        assert (
+            "Source not available" in dataset.accessibility.notes
+            or "unknown source" in dataset.accessibility.notes.lower()
+        )
 
     @pytest.mark.asyncio
     async def test_screen_handles_exceptions(self):
@@ -144,7 +148,7 @@ class TestAccessibilityAgent:
         geo_source = agent._sources.get("geo")
         if geo_source is None:
             pytest.skip("GEO source not enabled")
-        
+
         with patch.object(geo_source, "check_accessibility") as mock_check:
             mock_check.side_effect = Exception("Network error")
 
@@ -355,7 +359,7 @@ class TestAccessibilityAgent:
         geo_source = agent._sources.get("geo")
         if geo_source is None:
             pytest.skip("GEO source not enabled")
-        
+
         # Mock source to return ambiguous info
         with patch.object(geo_source, "check_accessibility") as mock_check:
             mock_check.return_value = AccessibilityInfo(
@@ -400,7 +404,7 @@ class TestAccessibilityAgent:
         geo_source = agent._sources.get("geo")
         if geo_source is None:
             pytest.skip("GEO source not enabled")
-        
+
         # Mock all source checks
         with patch.object(geo_source, "check_accessibility") as mock_check:
             mock_check.return_value = AccessibilityInfo(

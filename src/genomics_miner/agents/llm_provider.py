@@ -79,9 +79,7 @@ class LLMProvider:
             elif self.provider == "gemini":
                 os.environ["GEMINI_API_KEY"] = self.api_key
 
-    def complete(
-        self, messages: list[dict[str, str]], **kwargs: Any
-    ) -> str:
+    def complete(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
         """
         Generate completion from messages (synchronous).
 
@@ -108,9 +106,7 @@ class LLMProvider:
                 f"LLM completion failed for {self.provider}/{self.model}: {str(e)}"
             ) from e
 
-    async def acomplete(
-        self, messages: list[dict[str, str]], **kwargs: Any
-    ) -> str:
+    async def acomplete(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
         """
         Async version of complete.
 
@@ -141,16 +137,16 @@ class LLMProvider:
 async def validate_llm_provider_async(provider: str, model: str) -> tuple[bool, str | None]:
     """
     Validate LLM provider configuration.
-    
+
     Checks that:
     - Provider is valid
     - API keys are available for cloud providers
     - Configuration is correct
-    
+
     Args:
         provider: Provider name (ollama, openai, anthropic, gemini)
         model: Model name
-        
+
     Returns:
         Tuple of (is_valid: bool, error_message: str | None)
         If valid, returns (True, None)
@@ -160,28 +156,46 @@ async def validate_llm_provider_async(provider: str, model: str) -> tuple[bool, 
     valid_providers = ["ollama", "openai", "anthropic", "gemini"]
     if provider not in valid_providers:
         return False, f"Invalid provider '{provider}'. Must be one of: {', '.join(valid_providers)}"
-    
+
     # Validate model name is provided
     if not model or not model.strip():
         return False, f"Model name is required for provider '{provider}'"
-    
+
     # Check API keys for cloud providers
     if provider == "openai":
         api_key = settings.openai_api_key or os.environ.get("OPENAI_API_KEY")
         if not api_key:
-            return False, "OpenAI API key is required. Set OPENAI_API_KEY environment variable or openai_api_key in .env file"
-    
+            return (
+                False,
+                (
+                    "OpenAI API key is required. Set OPENAI_API_KEY environment variable "
+                    "or openai_api_key in .env file"
+                ),
+            )
+
     elif provider == "anthropic":
         api_key = settings.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY")
         if not api_key:
-            return False, "Anthropic API key is required. Set ANTHROPIC_API_KEY environment variable or anthropic_api_key in .env file"
-    
+            return (
+                False,
+                (
+                    "Anthropic API key is required. Set ANTHROPIC_API_KEY environment variable "
+                    "or anthropic_api_key in .env file"
+                ),
+            )
+
     elif provider == "gemini":
         api_key = settings.gemini_api_key or os.environ.get("GEMINI_API_KEY")
         if not api_key:
-            return False, "Gemini API key is required. Set GEMINI_API_KEY environment variable or gemini_api_key in .env file"
-    
+            return (
+                False,
+                (
+                    "Gemini API key is required. Set GEMINI_API_KEY environment variable "
+                    "or gemini_api_key in .env file"
+                ),
+            )
+
     # For Ollama, we don't check if it's running here (that would require a network call)
     # The actual LLM call will fail if Ollama is not available, which is fine
-    
+
     return True, None

@@ -1,24 +1,24 @@
 """Tests for Streamlit web interface."""
 
 import json
+
+# Import Streamlit app functions
+import sys
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
 
-# Import Streamlit app functions
-import sys
-from pathlib import Path
-
 # Add app directory to path
 app_dir = Path(__file__).parent.parent / "app"
 sys.path.insert(0, str(app_dir))
 
-from streamlit_app import (
-    simple_text_input,
+from streamlit_app import (  # noqa: E402
     format_accessibility,
     get_sources,
     search_ontology_terms,
+    simple_text_input,
 )
 
 
@@ -30,28 +30,28 @@ def clear_streamlit_cache():
     try:
         if hasattr(search_ontology_terms, "clear"):
             search_ontology_terms.clear()
-    except:
+    except Exception:
         pass
-    
+
     try:
         if hasattr(get_sources, "clear"):
             get_sources.clear()
-    except:
+    except Exception:
         pass
-    
+
     yield
-    
+
     # Clear after test too
     try:
         if hasattr(search_ontology_terms, "clear"):
             search_ontology_terms.clear()
-    except:
+    except Exception:
         pass
-    
+
     try:
         if hasattr(get_sources, "clear"):
             get_sources.clear()
-    except:
+    except Exception:
         pass
 
 
@@ -85,9 +85,9 @@ class TestOntologyFunctions:
         # Clear cache first
         try:
             search_ontology_terms.clear()
-        except:
+        except Exception:
             pass
-        
+
         # Empty query might cause an exception - mock it to raise
         mock_get.side_effect = httpx.RequestError("Invalid request", request=MagicMock())
         result = search_ontology_terms("cell-types", "", limit=10)
@@ -147,9 +147,9 @@ class TestSourcesFunction:
         # Clear cache first
         try:
             get_sources.clear()
-        except:
+        except Exception:
             pass
-        
+
         # Set up mock to raise error
         mock_get.side_effect = httpx.HTTPStatusError(
             "Server Error", request=MagicMock(), response=MagicMock(status_code=500)
@@ -162,7 +162,7 @@ class TestSourcesFunction:
             # Fallback: clear cache and call normally
             try:
                 get_sources.clear()
-            except:
+            except Exception:
                 pass
             result = get_sources()
 
@@ -175,9 +175,9 @@ class TestSourcesFunction:
         # Clear cache first
         try:
             get_sources.clear()
-        except:
+        except Exception:
             pass
-        
+
         mock_get.side_effect = httpx.TimeoutException("Request timed out", request=MagicMock())
 
         # Access underlying function via __wrapped__ to bypass cache
@@ -187,7 +187,7 @@ class TestSourcesFunction:
             # Fallback: clear cache and call normally
             try:
                 get_sources.clear()
-            except:
+            except Exception:
                 pass
             result = get_sources()
 
@@ -451,7 +451,7 @@ class TestStreamlitAppIntegration:
         }
 
         # Simulate API call
-        response = httpx.post(
+        httpx.post(
             "http://localhost:8000/api/v1/search",
             json=query_data,
             timeout=600.0,
@@ -472,7 +472,7 @@ class TestStreamlitAppIntegration:
         # Simulate error extraction
         try:
             error_detail = error_response.json().get("detail", "Unknown error")
-        except:
+        except Exception:
             error_detail = "Unknown error"
 
         assert error_detail == "Not found"
