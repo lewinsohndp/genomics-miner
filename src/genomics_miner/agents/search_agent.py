@@ -1,6 +1,7 @@
 """Search agent for orchestrating multi-source dataset search."""
 
 import asyncio
+import json
 import logging
 from typing import Any
 
@@ -51,9 +52,7 @@ class SearchAgent:
     async def search(
         self,
         data_type: str,
-        tissue: str | None = None,
-        cell_type: str | None = None,
-        keywords: list[str] | None = None,
+        must_haves: str | None = None,
         research_question: str | None = None,
         source_list: list[str] | None = None,
     ) -> list[DatasetMetadata]:
@@ -62,18 +61,19 @@ class SearchAgent:
 
         Args:
             data_type: Type of genomics data
-            tissue: Optional tissue/organ filter (free text or UBERON term)
-            cell_type: Optional cell type filter (free text or Cell Ontology term)
-            keywords: Optional search keywords
-            research_question: Optional research question for LLM interpretation
+            must_haves: Optional strict requirements (modality, species, cell type, tissue; free text)
+            research_question: Optional research question for narrowing and ranking
             source_list: Optional list of specific sources to search (defaults to all enabled)
 
         Returns:
             List of deduplicated datasets from all sources
         """
-        # Normalize inputs
-        keywords = keywords or []
-        
+        # Parse must_haves into structured fields (tissue, cell_type, keywords)
+        parsed = await self._parse_must_haves(must_haves)
+        tissue = parsed.get("tissue")
+        cell_type = parsed.get("cell_type")
+        keywords = parsed.get("keywords") or []
+
         # Use LLM to interpret natural language query and extract structured information
         extracted_info = await self._extract_query_info(
             data_type=data_type,
@@ -150,6 +150,69 @@ class SearchAgent:
         logger.info(f"Found {len(all_datasets)} total datasets, {len(deduplicated)} after deduplication")
         return deduplicated
 
+    async def parse_must_haves(self, must_haves: str | None) -> dict[str, Any]:
+        """
+        Parse must_haves free text into structured fields for search.
+
+        Public helper so API routes (e.g. streaming) can get structured fields
+        without calling full search(). Returns tissue, cell_type, keywords.
+
+        Args:
+            must_haves: Free text (e.g. "human, T cells, lung")
+
+        Returns:
+            Dict with keys: tissue, cell_type, keywords (values may be None or list)
+        """
+        return await self._parse_must_haves(must_haves)
+
+    async def _parse_must_haves(self, must_haves: str | None) -> dict[str, Any]:
+        """
+        Parse must_haves string into tissue, cell_type, keywords using LLM.
+        On failure, fall back to comma-split as keywords.
+        """
+        if not must_haves or not must_haves.strip():
+            return {"tissue": None, "cell_type": None, "keywords": []}
+
+        text = must_haves.strip()
+        prompt_parts = [
+            "Parse this 'must haves' requirement for a genomics dataset search into structured fields.",
+            "",
+            f"Must haves: {text}",
+            "",
+            "Extract:",
+            "- tissue: tissue or organ (e.g., lung, brain). Use null if not specified.",
+            "- cell_type: cell type (e.g., T cells, macrophages). Use null if not specified.",
+            "- keywords: array of other important terms (species like human/mouse, modality, or other filters). Use [] if none.",
+            "",
+            "Respond with JSON only:",
+            '{"tissue": "... or null", "cell_type": "... or null", "keywords": ["...", "..."]}',
+        ]
+        prompt = "\n".join(prompt_parts)
+        try:
+            messages = [
+                {"role": "system", "content": "You extract structured search criteria. Respond with valid JSON only."},
+                {"role": "user", "content": prompt},
+            ]
+            response = await self.llm.acomplete(messages, temperature=0.1)
+            raw = response.strip()
+            if raw.startswith("```json"):
+                raw = raw[7:]
+            if raw.startswith("```"):
+                raw = raw[3:]
+            if raw.endswith("```"):
+                raw = raw[:-3]
+            raw = raw.strip()
+            parsed = json.loads(raw)
+            tissue = parsed.get("tissue") if parsed.get("tissue") else None
+            cell_type = parsed.get("cell_type") if parsed.get("cell_type") else None
+            kw = parsed.get("keywords")
+            keywords = list(kw) if isinstance(kw, list) else []
+            return {"tissue": tissue, "cell_type": cell_type, "keywords": keywords}
+        except Exception as e:
+            logger.warning(f"Failed to parse must_haves with LLM: {e}. Using comma-split as keywords.")
+            keywords = [k.strip() for k in text.split(",") if k.strip()]
+            return {"tissue": None, "cell_type": None, "keywords": keywords}
+
     async def _extract_query_info(
         self,
         data_type: str,
@@ -222,7 +285,6 @@ class SearchAgent:
             response = await self.llm.acomplete(messages, temperature=0.1)
             
             # Parse JSON response
-            import json
             # Try to extract JSON from response (in case LLM adds extra text)
             response = response.strip()
             if response.startswith("```json"):

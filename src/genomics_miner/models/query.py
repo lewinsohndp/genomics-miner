@@ -10,21 +10,13 @@ class SearchQuery(BaseModel):
         ...,
         description="Type of genomics data (e.g., scRNA-seq, ATAC-seq, multiome)",
     )
-    tissue: str | None = Field(
+    must_haves: str | None = Field(
         None,
-        description="Optional tissue/organ filter (UBERON term or free text)",
-    )
-    cell_type: str | None = Field(
-        None,
-        description="Optional cell type filter (Cell Ontology term or free text)",
+        description="Strict requirements: modality, species, cell type, tissue (free text, e.g. 'human, T cells, lung')",
     )
     research_question: str = Field(
         ...,
         description="Research question to evaluate datasets against",
-    )
-    keywords: list[str] | None = Field(
-        None,
-        description="Optional additional search keywords",
     )
     sources: list[str] | None = Field(
         None,

@@ -97,7 +97,7 @@ genomics-miner/
 │       │   └── uberon.py          # UBERON tissue/organ term lookup
 │       ├── models/                # Pydantic schemas
 │       │   ├── __init__.py
-│       │   ├── query.py           # Input query (data_type, tissue, cell_type, question)
+│       │   ├── query.py           # Input query (data_type, must_haves, research_question)
 │       │   ├── dataset.py         # Dataset metadata schema
 │       │   └── result.py          # Ranked result with literature-backed rationale
 │       └── api/                   # FastAPI routes
@@ -202,10 +202,9 @@ class DataSource(ABC):
 Simple, functional UI with:
 
 - **Query Input**:
-  - Data type selector (scRNA-seq, multiome, ATAC, etc.)
-  - Optional tissue/organ filter (autocomplete with UBERON ontology terms)
-  - Optional cell type filter (autocomplete with Cell Ontology terms)
-  - Free-text research question
+  - Data type selector (modality: scRNA-seq, multiome, ATAC, etc.)
+  - Must haves (optional free text: species, cell type, tissue, or other strict requirements; ontology mapping is applied internally)
+  - Free-text research question (used to narrow the search and rank by relevance)
 - **Source Selection**: Checkboxes for which databases to search
 - **LLM Settings**: Dropdowns for local vs. cloud per step
 - **Results View**: Sortable table with dataset info, accessibility status, relevance score, and ranking rationale
@@ -391,7 +390,7 @@ ENABLE_ARRAYEXPRESS=true
 
 8. **Streamlit Web Interface** ✅
    - **Tests**: 26/26 passing
-   - Query input interface with data type selector, tissue/organ autocomplete (UBERON), cell type autocomplete (Cell Ontology), and research question input
+   - Query input interface with data type selector, must haves (free text), and research question input
    - Source selection checkboxes for database filtering
    - LLM settings configuration (provider selection per stage)
    - Results display with sortable table showing dataset info, accessibility status, relevance scores, and ranking rationale

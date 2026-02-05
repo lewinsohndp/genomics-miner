@@ -311,17 +311,15 @@ class TestStreamlitAppIntegration:
         # This tests the structure of data sent to API
         query_data = {
             "data_type": "scRNA-seq",
-            "tissue": "lung",
-            "cell_type": "T cell",
+            "must_haves": "human, T cells, lung",
             "research_question": "How do T cells respond to immunotherapy?",
-            "keywords": ["immunotherapy", "cancer"],
             "sources": ["geo", "cellxgene"],
         }
 
         # Verify structure
         assert "data_type" in query_data
         assert "research_question" in query_data
-        assert isinstance(query_data.get("keywords"), list) or query_data.get("keywords") is None
+        assert "must_haves" in query_data
         assert isinstance(query_data.get("sources"), list) or query_data.get("sources") is None
 
     def test_results_data_structure(self):
@@ -453,10 +451,8 @@ class TestStreamlitAppIntegration:
 
         query_data = {
             "data_type": "scRNA-seq",
-            "tissue": None,
-            "cell_type": None,
+            "must_haves": None,
             "research_question": "Test question",
-            "keywords": None,
             "sources": None,
         }
 

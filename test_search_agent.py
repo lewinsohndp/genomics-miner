@@ -155,9 +155,7 @@ async def test_search_agent():
         # Use a simple query that shouldn't take too long
         results = await agent.search(
             data_type="scRNA-seq",
-            tissue="lung",
-            cell_type=None,
-            keywords=["immune"],
+            must_haves="lung, immune",
             research_question=None,
             source_list=["pubmed"]  # Just test PubMed to avoid long waits
         )

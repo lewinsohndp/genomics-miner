@@ -229,48 +229,31 @@ def main():
     # Main query interface
     st.header("🔍 Search Query")
 
-    col1, col2 = st.columns(2)
+    data_type = st.selectbox(
+        "Data Type",
+        [
+            "scRNA-seq",
+            "scATAC-seq",
+            "Multiome (RNA+ATAC)",
+            "CITE-seq",
+            "Spatial Transcriptomics",
+            "Other",
+        ],
+        help="Type of single-cell genomics data",
+    )
 
-    with col1:
-        data_type = st.selectbox(
-            "Data Type",
-            [
-                "scRNA-seq",
-                "scATAC-seq",
-                "Multiome (RNA+ATAC)",
-                "CITE-seq",
-                "Spatial Transcriptomics",
-                "Other",
-            ],
-            help="Type of single-cell genomics data",
-        )
-
-        tissue = simple_text_input(
-            "Tissue/Organ (optional)",
-            "tissue_input",
-            placeholder="e.g., lung, brain, tumor microenvironment",
-            help_text="Enter tissue or organ name - ontology mapping is automatic",
-        )
-
-    with col2:
-        cell_type = simple_text_input(
-            "Cell Type (optional)",
-            "cell_type_input",
-            placeholder="e.g., T cells, macrophages, neurons",
-            help_text="Enter cell type name - ontology mapping is automatic",
-        )
-
-        keywords = st.text_input(
-            "Additional Keywords (optional)",
-            placeholder="comma-separated keywords",
-            help="Additional search terms to refine results",
-        )
+    must_haves = st.text_input(
+        "Must haves (optional)",
+        key="must_haves_input",
+        placeholder="e.g., human, T cells, lung — strict requirements (species, cell type, tissue, modality)",
+        help="Strict requirements for the search. Can include species, cell type, tissue, or other filters. Ontology mapping is automatic.",
+    )
 
     research_question = st.text_area(
         "Research Question",
         placeholder="What biological question are you trying to answer? (e.g., 'How do T cells respond to immunotherapy in lung cancer?')",
         height=100,
-        help="Describe your research question. This will be used to rank datasets by relevance.",
+        help="Describe your research question. This will be used to narrow the search and rank datasets by relevance.",
     )
 
     # Search button
@@ -298,10 +281,8 @@ def main():
         # Prepare query
         query_data = {
             "data_type": data_type,
-            "tissue": tissue or None,
-            "cell_type": cell_type or None,
+            "must_haves": (must_haves.strip() or None) if (must_haves and must_haves.strip()) else None,
             "research_question": research_question,
-            "keywords": [k.strip() for k in keywords.split(",")] if keywords else None,
             "sources": selected_sources if selected_sources else None,
         }
 

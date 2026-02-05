@@ -97,10 +97,8 @@ async def search_datasets(query: SearchQuery) -> SearchResponse:
     Args:
         query: Search query with:
             - data_type: Type of genomics data (e.g., "scRNA-seq", "ATAC-seq", "multiome")
-            - tissue: Optional tissue/organ filter (UBERON term or free text)
-            - cell_type: Optional cell type filter (Cell Ontology term or free text)
+            - must_haves: Optional strict requirements (modality, species, cell type, tissue; free text)
             - research_question: Research question to evaluate datasets against
-            - keywords: Optional additional search keywords
             - sources: Optional list of source IDs to search (e.g., ["geo", "cellxgene"])
 
     Returns:
@@ -115,8 +113,7 @@ async def search_datasets(query: SearchQuery) -> SearchResponse:
     try:
         logger.info(
             f"Search request: data_type={query.data_type}, "
-            f"tissue={query.tissue}, cell_type={query.cell_type}, "
-            f"sources={query.sources}"
+            f"must_haves={query.must_haves!r}, sources={query.sources}"
         )
 
         progress.update("validating", "Validating LLM providers...", 5.0)
@@ -165,9 +162,7 @@ async def search_datasets(query: SearchQuery) -> SearchResponse:
         search_agent = SearchAgent()
         datasets = await search_agent.search(
             data_type=query.data_type,
-            tissue=query.tissue,
-            cell_type=query.cell_type,
-            keywords=query.keywords or [],
+            must_haves=query.must_haves,
             research_question=query.research_question,
             source_list=query.sources,
         )
@@ -347,6 +342,10 @@ async def search_datasets_stream(query: SearchQuery):
             
             # Stage 1: Search sources individually for progress
             search_agent = SearchAgent()
+            parsed = await search_agent.parse_must_haves(query.must_haves)
+            parsed_tissue = parsed.get("tissue")
+            parsed_cell_type = parsed.get("cell_type")
+            parsed_keywords = list(parsed.get("keywords") or [])
             
             # Determine which sources to query
             if query.sources:
@@ -367,14 +366,21 @@ async def search_datasets_stream(query: SearchQuery):
                 try:
                     geo_custom_query = await search_agent._generate_geo_query(
                         data_type=query.data_type,
-                        tissue=query.tissue,
-                        cell_type=query.cell_type,
-                        keywords=query.keywords or [],
+                        tissue=parsed_tissue,
+                        cell_type=parsed_cell_type,
+                        keywords=parsed_keywords,
                         research_question=query.research_question,
                     )
                     logger.info(f"LLM-generated GEO query: {geo_custom_query}")
                 except Exception as e:
                     logger.warning(f"Failed to generate LLM GEO query: {e}")
+            
+            # Build keywords with cell type and tissue for sources
+            keywords = list(parsed_keywords)
+            if parsed_cell_type:
+                keywords.append(parsed_cell_type)
+            if parsed_tissue:
+                keywords.append(parsed_tissue)
             
             # Search each source and report progress
             for i, source_name in enumerate(source_names):
@@ -387,28 +393,21 @@ async def search_datasets_stream(query: SearchQuery):
                 
                 source = sources_to_query[source_name]
                 try:
-                    # Build keywords with cell type and tissue variations
-                    keywords = list(query.keywords) if query.keywords else []
-                    if query.cell_type:
-                        keywords.append(query.cell_type)
-                    if query.tissue:
-                        keywords.append(query.tissue)
-                    
                     # For GEO, use the LLM-generated custom query
                     if source_name == "geo" and geo_custom_query:
                         results = await source.search(
                             data_type=query.data_type,
                             keywords=keywords,
-                            tissue=query.tissue,
-                            cell_type=query.cell_type,
+                            tissue=parsed_tissue,
+                            cell_type=parsed_cell_type,
                             custom_query=geo_custom_query,
                         )
                     else:
                         results = await source.search(
                             data_type=query.data_type,
                             keywords=keywords,
-                            tissue=query.tissue,
-                            cell_type=query.cell_type,
+                            tissue=parsed_tissue,
+                            cell_type=parsed_cell_type,
                         )
                     all_datasets.extend(results)
                     
