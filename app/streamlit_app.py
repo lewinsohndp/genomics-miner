@@ -1,13 +1,52 @@
 """Streamlit web interface for Genomics Dataset Miner."""
 
 import json
+import sys
+from pathlib import Path
 
 import httpx
 import pandas as pd
 import streamlit as st
 
+# Add src directory to path to allow importing genomics_miner
+app_dir = Path(__file__).parent
+project_root = app_dir.parent
+src_dir = project_root / "src"
+if str(src_dir) not in sys.path:
+    sys.path.insert(0, str(src_dir))
+
+# Import config to read LLM settings from .env
+from genomics_miner.config import settings
+
 # API endpoint
 API_URL = "http://localhost:8000/api/v1"
+
+
+def make_progress_bar(completed: int, total: int, width: int = 30, current: str = None) -> str:
+    """Create a tqdm-style text progress bar.
+    
+    Args:
+        completed: Number of completed items
+        total: Total number of items
+        width: Width of the progress bar in characters
+        current: Current item being processed (optional)
+        
+    Returns:
+        Formatted progress string like: "12/47 [████████████░░░░░░░░░░░░░░░░░░] geo"
+    """
+    if total == 0:
+        return "0/0 [" + "░" * width + "]"
+    
+    ratio = completed / total
+    filled = int(width * ratio)
+    empty = width - filled
+    
+    bar = "█" * filled + "░" * empty
+    
+    if current:
+        return f"{completed}/{total} [{bar}] {current}"
+    else:
+        return f"{completed}/{total} [{bar}]"
 
 # Cache for ontology terms
 @st.cache_data(ttl=3600)
@@ -33,48 +72,28 @@ def get_sources() -> list[dict]:
         return []
 
 
-def autocomplete_input(
+def simple_text_input(
     label: str,
-    ontology_type: str,
     key: str,
     placeholder: str = "",
     help_text: str = "",
 ) -> str | None:
-    """Create an autocomplete input field for ontology terms."""
-    # Initialize session state for selected term
-    if f"{key}_selected" not in st.session_state:
-        st.session_state[f"{key}_selected"] = None
+    """Create a simple text input field.
     
+    The search agent handles ontology mapping automatically behind the scenes,
+    so users can just type natural language terms like "T cells" or "lung".
+    """
     user_input = st.text_input(
         label,
         key=key,
         placeholder=placeholder,
         help=help_text,
-        value=st.session_state[f"{key}_selected"] or "",
     )
     
-    # Reset selected if user is typing something new
-    if user_input != st.session_state[f"{key}_selected"]:
-        st.session_state[f"{key}_selected"] = None
-    
-    if user_input and len(user_input) >= 2:
-        terms = search_ontology_terms(ontology_type, user_input, limit=10)
-        if terms:
-            term_options = [""] + [f"{term['name']} ({term['id']})" for term in terms]
-            selected = st.selectbox(
-                "💡 Suggestions",
-                options=term_options,
-                key=f"{key}_select",
-                help=f"Select from matching {ontology_type} terms",
-                label_visibility="collapsed",
-            )
-            if selected:
-                # Extract the term name (without ID)
-                term_name = selected.split(" (")[0] if " (" in selected else selected
-                st.session_state[f"{key}_selected"] = term_name
-                return term_name
-    
-    return user_input if user_input else None
+    if user_input:
+        stripped = user_input.strip()
+        return stripped if stripped else None
+    return None
 
 
 def format_accessibility(accessibility: dict | None) -> str:
@@ -146,44 +165,61 @@ def main():
         st.subheader("🤖 LLM Settings")
         st.info("Configure LLM providers for each stage of analysis")
         
+        # Provider options including gemini
+        provider_options = ["ollama", "openai", "anthropic", "gemini"]
+        
+        # Get default provider indices from config
+        def get_provider_index(provider: str) -> int:
+            """Get the index of a provider in the options list."""
+            try:
+                return provider_options.index(provider.lower())
+            except ValueError:
+                return 0  # Default to ollama if not found
+        
+        # Search Agent settings
+        search_provider_default_idx = get_provider_index(settings.search_llm_provider)
         search_provider = st.selectbox(
             "Search Agent",
-            options=["ollama", "openai", "anthropic"],
-            index=0,
+            options=provider_options,
+            index=search_provider_default_idx,
             key="search_provider",
             help="LLM provider for dataset search stage",
         )
         search_model = st.text_input(
             "Search Model",
-            value="llama3" if search_provider == "ollama" else "gpt-4o-mini",
+            value=settings.search_llm_model,
             key="search_model",
             help="Model name for search agent",
         )
         
+        # Accessibility Screener settings
+        screen_provider_default_idx = get_provider_index(settings.screen_llm_provider)
         screen_provider = st.selectbox(
             "Accessibility Screener",
-            options=["ollama", "openai", "anthropic"],
-            index=0,
+            options=provider_options,
+            index=screen_provider_default_idx,
             key="screen_provider",
             help="LLM provider for accessibility screening stage",
         )
         screen_model = st.text_input(
             "Screen Model",
-            value="llama3" if screen_provider == "ollama" else "gpt-4o-mini",
+            value=settings.screen_llm_model,
             key="screen_model",
             help="Model name for accessibility screener",
         )
         
+        # Relevance Ranker settings
+        rank_provider_default_idx = get_provider_index(settings.rank_llm_provider)
         rank_provider = st.selectbox(
             "Relevance Ranker",
-            options=["ollama", "openai", "anthropic"],
-            index=1,  # Default to OpenAI for ranking
+            options=provider_options,
+            index=rank_provider_default_idx,
             key="rank_provider",
             help="LLM provider for relevance ranking stage",
         )
         rank_model = st.text_input(
             "Rank Model",
-            value="gpt-4o-mini" if rank_provider == "openai" else "llama3",
+            value=settings.rank_llm_model,
             key="rank_model",
             help="Model name for relevance ranker",
         )
@@ -209,21 +245,19 @@ def main():
             help="Type of single-cell genomics data",
         )
 
-        tissue = autocomplete_input(
+        tissue = simple_text_input(
             "Tissue/Organ (optional)",
-            "tissues",
             "tissue_input",
             placeholder="e.g., lung, brain, tumor microenvironment",
-            help_text="Search UBERON ontology terms for tissues/organs",
+            help_text="Enter tissue or organ name - ontology mapping is automatic",
         )
 
     with col2:
-        cell_type = autocomplete_input(
+        cell_type = simple_text_input(
             "Cell Type (optional)",
-            "cell-types",
             "cell_type_input",
             placeholder="e.g., T cells, macrophages, neurons",
-            help_text="Search Cell Ontology terms for cell types",
+            help_text="Enter cell type name - ontology mapping is automatic",
         )
 
         keywords = st.text_input(
@@ -261,75 +295,157 @@ def main():
             st.error("❌ Please provide a research question")
             st.stop()
 
-        with st.spinner("🔍 Searching datasets... This may take a few minutes."):
-            try:
-                # Prepare query
-                query_data = {
-                    "data_type": data_type,
-                    "tissue": tissue or None,
-                    "cell_type": cell_type or None,
-                    "research_question": research_question,
-                    "keywords": [k.strip() for k in keywords.split(",")] if keywords else None,
-                    "sources": selected_sources if selected_sources else None,
-                }
+        # Prepare query
+        query_data = {
+            "data_type": data_type,
+            "tissue": tissue or None,
+            "cell_type": cell_type or None,
+            "research_question": research_question,
+            "keywords": [k.strip() for k in keywords.split(",")] if keywords else None,
+            "sources": selected_sources if selected_sources else None,
+        }
 
-                # Call API
-                response = httpx.post(
-                    f"{API_URL}/search",
-                    json=query_data,
-                    timeout=600.0,  # 10 minutes timeout for long searches
-                )
+        # Progress display
+        st.subheader("🔍 Search Progress")
+        
+        # Progress placeholders using code blocks for monospace font
+        search_label = st.empty()
+        search_bar = st.empty()
+        
+        access_label = st.empty()
+        access_bar = st.empty()
+        
+        rank_label = st.empty()
+        rank_bar = st.empty()
+        
+        overall_status = st.empty()
+        
+        # Track state for final display
+        final_datasets_found = 0
+        final_accessible = 0
+        final_ranked = 0
+        
+        try:
+            # Use streaming endpoint
+            with httpx.stream(
+                "POST",
+                f"{API_URL}/search/stream",
+                json=query_data,
+                timeout=600.0,
+            ) as response:
                 response.raise_for_status()
-                results_data = response.json()
-
-                # Store results in session state
-                st.session_state.search_results = results_data.get("results", [])
+                
+                result_data = None
+                
+                for line in response.iter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    
+                    data = json.loads(line[6:])
+                    event_type = data.get("type")
+                    stage = data.get("stage", "")
+                    
+                    if event_type == "progress":
+                        if stage == "validating":
+                            search_label.markdown("**🔍 Validating configuration...**")
+                            
+                        elif stage == "searching":
+                            completed = data.get("completed", 0)
+                            total = data.get("total", 0)
+                            current = data.get("current")
+                            datasets_found = data.get("datasets_found")
+                            
+                            if datasets_found is not None:
+                                # Search complete
+                                final_datasets_found = datasets_found
+                                search_label.markdown(f"**✅ Searching sources** — Found {datasets_found} datasets")
+                                search_bar.code(make_progress_bar(total, total), language=None)
+                            else:
+                                # Still searching
+                                search_label.markdown(f"**🔎 Searching sources**")
+                                search_bar.code(make_progress_bar(completed, total, current=current), language=None)
+                                    
+                        elif stage == "screening":
+                            completed = data.get("completed", 0)
+                            total = data.get("total", 0)
+                            current = data.get("current")
+                            accessible = data.get("accessible")
+                            
+                            if accessible is not None:
+                                # Screening complete
+                                final_accessible = accessible
+                                access_label.markdown(f"**✅ Checking accessibility** — {accessible} accessible")
+                                access_bar.code(make_progress_bar(total, total), language=None)
+                            else:
+                                # Still screening
+                                access_label.markdown(f"**📋 Checking accessibility**")
+                                access_bar.code(make_progress_bar(completed, total, current=current), language=None)
+                                
+                        elif stage == "ranking":
+                            completed = data.get("completed", 0)
+                            total = data.get("total", 0)
+                            current = data.get("current")
+                            
+                            if current is None and completed == total:
+                                # Ranking complete
+                                final_ranked = completed
+                                rank_label.markdown(f"**✅ Ranking by relevance** — {completed} ranked")
+                                rank_bar.code(make_progress_bar(total, total), language=None)
+                            else:
+                                # Still ranking
+                                rank_label.markdown(f"**⭐ Ranking by relevance**")
+                                rank_bar.code(make_progress_bar(completed, total, current=current), language=None)
+                    
+                    elif event_type == "error":
+                        error_msg = data.get("message", "Unknown error")
+                        overall_status.error(f"❌ Error: {error_msg}")
+                        st.session_state.search_results = None
+                        
+                        # Show helpful suggestions
+                        if "ollama" in error_msg.lower() or "api key" in error_msg.lower():
+                            st.info("💡 **Configuration Issue**\n\n"
+                                   "- Ollama not running? Start with `ollama serve`\n"
+                                   "- Missing API keys? Check your `.env` file")
+                        break
+                    
+                    elif event_type == "result":
+                        result_data = data
+                        overall_status.success(f"✅ Done! Found {final_datasets_found} → {final_accessible} accessible → {final_ranked} ranked")
+            
+            # Process final results
+            if result_data:
+                st.session_state.search_results = result_data.get("results", [])
                 st.session_state.search_metadata = {
-                    "total_found": results_data.get("total_found", 0),
-                    "total_accessible": results_data.get("total_accessible", 0),
-                    "total_ranked": results_data.get("total_ranked", 0),
-                    "errors": results_data.get("errors"),
+                    "total_found": result_data.get("total_found", 0),
+                    "total_accessible": result_data.get("total_accessible", 0),
+                    "total_ranked": result_data.get("total_ranked", 0),
+                    "errors": None,
                 }
-
-            except httpx.HTTPStatusError as e:
-                error_detail = "Unknown error"
-                try:
-                    error_detail = e.response.json().get("detail", str(e))
-                except:
-                    error_detail = str(e)
                 
-                # Format error message nicely
-                st.error(f"❌ API Error ({e.response.status_code})")
-                
-                # Display error detail in an expander for long messages
-                if len(error_detail) > 200:
-                    with st.expander("Error Details", expanded=True):
-                        st.text(error_detail)
-                else:
-                    st.error(error_detail)
-                
-                # Add helpful suggestions based on status code
-                if e.response.status_code == 503:
-                    st.info("💡 **Configuration Issue Detected**\n\n"
-                           "This usually means:\n"
-                           "  - **Ollama not running**: Start it with `ollama serve`\n"
-                           "  - **Missing API keys**: Check your `.env` file\n"
-                           "  - **Model not installed**: Run `ollama pull <model-name>`\n\n"
-                           "Check the error details above for specific guidance.")
-                elif e.response.status_code == 400:
-                    st.info("💡 Check your query parameters and try again.")
-                
-                st.session_state.search_results = None
-            except httpx.TimeoutException:
-                st.error("⏱️ Request timed out. The search may be taking longer than expected.")
-                st.session_state.search_results = None
-            except httpx.RequestError as e:
-                st.error(f"❌ Error connecting to API: {e}")
-                st.info("💡 Make sure the FastAPI server is running on http://localhost:8000")
-                st.session_state.search_results = None
-            except Exception as e:
-                st.error(f"❌ Unexpected error: {e}")
-                st.session_state.search_results = None
+        except httpx.HTTPStatusError as e:
+            overall_status.error(f"❌ API Error ({e.response.status_code})")
+            try:
+                error_detail = e.response.json().get("detail", str(e))
+            except:
+                error_detail = str(e)
+            st.error(error_detail)
+            st.session_state.search_results = None
+            
+        except httpx.TimeoutException:
+            overall_status.error("⏱️ Request timed out")
+            st.error("The search is taking too long. Please try again.")
+            st.session_state.search_results = None
+            
+        except httpx.RequestError as e:
+            overall_status.error("❌ Connection Error")
+            st.error(f"Cannot connect to API: {e}")
+            st.info("💡 Make sure the FastAPI server is running on http://localhost:8000")
+            st.session_state.search_results = None
+            
+        except Exception as e:
+            overall_status.error("❌ Unexpected Error")
+            st.error(f"Error: {e}")
+            st.session_state.search_results = None
 
     # Display results
     if st.session_state.search_results is not None:

@@ -5,6 +5,7 @@ import os
 import pytest
 
 from genomics_miner.agents.llm_provider import LLMProvider
+from genomics_miner.config import settings
 
 
 def test_llm_provider_initialization_ollama():
@@ -121,3 +122,30 @@ def test_llm_provider_sync_interface():
     # Verify sync method exists
     assert hasattr(provider, "complete")
     assert callable(provider.complete)
+
+
+def test_llm_provider_gemini_config_integration():
+    """Test that Gemini provider can use API key from config settings."""
+    # Save original config value
+    original_gemini_key = settings.gemini_api_key
+    
+    try:
+        # Temporarily set config value
+        settings.gemini_api_key = "config-gemini-key"
+        
+        # Create provider without explicit API key - should use config
+        provider = LLMProvider(provider="gemini", model="gemini-pro")
+        
+        # Verify it uses the config key
+        assert provider.api_key == "config-gemini-key"
+        assert provider.provider == "gemini"
+        assert provider.model == "gemini/gemini-pro"
+        
+        # Verify environment variable is set
+        assert os.environ.get("GEMINI_API_KEY") == "config-gemini-key"
+    finally:
+        # Restore original config value
+        settings.gemini_api_key = original_gemini_key
+        # Clean up environment variable
+        if "GEMINI_API_KEY" in os.environ:
+            del os.environ["GEMINI_API_KEY"]

@@ -15,7 +15,7 @@ app_dir = Path(__file__).parent.parent / "app"
 sys.path.insert(0, str(app_dir))
 
 from streamlit_app import (
-    autocomplete_input,
+    simple_text_input,
     format_accessibility,
     get_sources,
     search_ontology_terms,
@@ -262,85 +262,45 @@ class TestFormatAccessibility:
         assert "(" not in result  # No formats listed
 
 
-class TestAutocompleteInput:
-    """Test autocomplete input function logic."""
+class TestSimpleTextInput:
+    """Test simple text input function logic."""
 
     @patch("streamlit_app.st")
-    @patch("streamlit_app.search_ontology_terms")
-    def test_autocomplete_input_no_input(self, mock_search, mock_st):
-        """Test autocomplete with no user input."""
-        mock_st.session_state = {}
+    def test_simple_text_input_no_input(self, mock_st):
+        """Test simple text input with no user input."""
         mock_st.text_input.return_value = ""
-        mock_st.selectbox.return_value = ""
 
-        result = autocomplete_input("Label", "cell-types", "test_key", placeholder="test")
+        result = simple_text_input("Label", "test_key", placeholder="test")
 
         assert result is None
-        mock_search.assert_not_called()
 
     @patch("streamlit_app.st")
-    @patch("streamlit_app.search_ontology_terms")
-    def test_autocomplete_input_short_query(self, mock_search, mock_st):
-        """Test autocomplete with query too short (< 2 chars)."""
-        mock_st.session_state = {}
-        mock_st.text_input.return_value = "T"
+    def test_simple_text_input_with_value(self, mock_st):
+        """Test simple text input with user input."""
+        mock_st.text_input.return_value = "T cells"
 
-        result = autocomplete_input("Label", "cell-types", "test_key", placeholder="test")
+        result = simple_text_input("Label", "test_key", placeholder="test")
 
-        assert result == "T"
-        mock_search.assert_not_called()
+        assert result == "T cells"
 
     @patch("streamlit_app.st")
-    @patch("streamlit_app.search_ontology_terms")
-    def test_autocomplete_input_with_suggestions(self, mock_search, mock_st):
-        """Test autocomplete with suggestions returned."""
-        mock_st.session_state = {}
-        mock_st.text_input.return_value = "T cell"
-        mock_search.return_value = [
-            {"id": "CL:0000084", "name": "T cell"},
-            {"id": "CL:0000085", "name": "T lymphocyte"},
-        ]
-        mock_st.selectbox.return_value = "T cell (CL:0000084)"
+    def test_simple_text_input_whitespace_stripped(self, mock_st):
+        """Test that whitespace is stripped from input."""
+        mock_st.text_input.return_value = "  lung  "
 
-        result = autocomplete_input("Label", "cell-types", "test_key", placeholder="test")
+        result = simple_text_input("Label", "test_key", placeholder="test")
 
-        assert result == "T cell"
-        assert mock_st.session_state["test_key_selected"] == "T cell"
-        mock_search.assert_called_once_with("cell-types", "T cell", limit=10)
+        assert result == "lung"
 
     @patch("streamlit_app.st")
-    @patch("streamlit_app.search_ontology_terms")
-    def test_autocomplete_input_no_suggestions(self, mock_search, mock_st):
-        """Test autocomplete when no suggestions are found."""
-        mock_st.session_state = {}
-        mock_st.text_input.return_value = "xyz123"
-        mock_search.return_value = []
+    def test_simple_text_input_only_whitespace(self, mock_st):
+        """Test that input with only whitespace returns None."""
+        mock_st.text_input.return_value = "   "
 
-        result = autocomplete_input("Label", "tissues", "test_key", placeholder="test")
+        result = simple_text_input("Label", "test_key", placeholder="test")
 
-        assert result == "xyz123"
-        mock_search.assert_called_once()
-
-    @patch("streamlit_app.search_ontology_terms")
-    @patch("streamlit_app.st")
-    def test_autocomplete_input_reset_selection(self, mock_st, mock_search):
-        """Test that selection resets when user types new input."""
-        # Set up session state properly - use a dict that supports item assignment
-        session_state = {"test_key_selected": "T cell"}
-        mock_st.session_state = session_state
-        
-        # Make text_input return "B cell" to simulate user typing new input
-        # This should be different from the initial value in session_state
-        mock_st.text_input.return_value = "B cell"
-        mock_st.selectbox.return_value = ""
-        mock_search.return_value = []
-
-        result = autocomplete_input("Label", "cell-types", "test_key", placeholder="test")
-
-        # The function should return "B cell" (the new user input)
-        assert result == "B cell"
-        # The selection should be reset to None when input changes from "T cell" to "B cell"
-        assert session_state.get("test_key_selected") is None
+        # After stripping, empty string should return None
+        assert result is None
 
 
 class TestStreamlitAppIntegration:

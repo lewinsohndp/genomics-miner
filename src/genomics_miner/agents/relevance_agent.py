@@ -160,115 +160,108 @@ class RelevanceAgent:
             logger.debug(f"Citation extraction failed: {e}")
             return []
 
-    async def _score_dataset_relevance(
+    async def _score_datasets_batch(
         self,
-        dataset: DatasetMetadata,
+        datasets: list[DatasetMetadata],
         research_question: str,
         literature_context: dict[str, Any],
-    ) -> tuple[float, str, list[str]]:
+    ) -> list[tuple[float, str, list[str]]]:
         """
-        Score a dataset's relevance using LLM with literature context.
+        Score multiple datasets in a single LLM call to reduce API requests.
 
         Args:
-            dataset: Dataset to score
+            datasets: List of datasets to score (max ~10 for context limits)
             research_question: Research question
             literature_context: Literature context from PaperQA2
 
         Returns:
-            Tuple of (score, rationale, cited_pmids)
+            List of tuples (score, rationale, cited_pmids) for each dataset
         """
-        # Build dataset summary
-        dataset_summary = f"""
-Dataset: {dataset.title}
-Source: {dataset.source} ({dataset.dataset_id})
+        if not datasets:
+            return []
+        
+        # Build dataset summaries
+        dataset_summaries = []
+        for i, dataset in enumerate(datasets):
+            summary = f"""
+[DATASET {i+1}]
+ID: {dataset.dataset_id}
+Title: {dataset.title}
+Source: {dataset.source}
 Data Type: {dataset.data_type}
 Organism: {dataset.organism}
 Tissue: {dataset.tissue}
 Cell Types: {', '.join(dataset.cell_types) if dataset.cell_types else 'Not specified'}
-Samples: {dataset.sample_count if dataset.sample_count else 'Unknown'}
 Cells: {dataset.cell_count if dataset.cell_count else 'Unknown'}
-Description: {dataset.description[:500] if dataset.description else 'No description'}
-Abstract: {dataset.abstract[:500] if dataset.abstract else 'No abstract'}
+Description: {dataset.description[:300] if dataset.description else 'No description'}
 """
+            dataset_summaries.append(summary)
+        
+        all_datasets_text = "\n".join(dataset_summaries)
         
         # Build literature context summary
         lit_context_str = ""
         if literature_context.get("answer"):
-            lit_context_str = f"\n\nRelevant Literature Context:\n{literature_context['answer']}"
-        if literature_context.get("context"):
-            lit_context_str += f"\n\nAdditional Context:\n{literature_context['context'][:500]}"
+            lit_context_str = f"\n\nRelevant Literature Context:\n{literature_context['answer'][:500]}"
         
-        # Build LLM prompt
-        prompt = f"""You are evaluating genomics datasets for their relevance to a research question. 
-Consider the dataset metadata, biological plausibility, experimental design quality, and prior literature.
+        # Build LLM prompt for batch scoring
+        prompt = f"""You are evaluating genomics datasets for their relevance to a research question.
+Score each dataset on a scale of 0-100 based on:
+- Metadata match (data type, tissue, cell types, organism)
+- Biological plausibility for the research question
+- Experimental design quality (sample/cell counts)
 
 Research Question: {research_question}
-
-Dataset Information:
-{dataset_summary}
 {lit_context_str}
 
-Evaluate this dataset's relevance to the research question on a scale of 0-100, considering:
+Datasets to evaluate:
+{all_datasets_text}
 
-1. **Metadata Match** (0-25 points): How well does the dataset's data type, tissue, cell types, and organism match what's needed for the question?
+For EACH dataset, provide a score and brief rationale (1-2 sentences).
+Format your response as a list, one per dataset:
 
-2. **Biological Plausibility** (0-25 points): Does this tissue/cell type combination make biological sense for addressing the research question? Consider the literature context provided.
-
-3. **Prior Literature** (0-25 points): Based on the literature context, have similar datasets been used to study this question? Does this dataset fit established experimental approaches?
-
-4. **Experimental Design Quality** (0-25 points): Consider sample size, cell count, experimental conditions, and data quality indicators.
-
-Provide:
-1. A relevance score from 0-100 (as a number only, e.g., "85")
-2. A detailed rationale (2-4 sentences) explaining the score, citing specific aspects of the dataset and literature where relevant
-
-Format your response as:
-SCORE: <number>
-RATIONALE: <explanation>
+DATASET 1: SCORE=<number> | <rationale>
+DATASET 2: SCORE=<number> | <rationale>
+...and so on for all {len(datasets)} datasets.
 """
 
+        cited_pmids = literature_context.get("citations", [])
+        
         try:
             messages = [
                 {
                     "role": "system",
-                    "content": "You are an expert bioinformatician evaluating genomics datasets for research relevance.",
+                    "content": "You are an expert bioinformatician. Be concise but accurate in your evaluations.",
                 },
                 {"role": "user", "content": prompt},
             ]
             
             response = await self.llm.acomplete(messages, temperature=0.3)
             
-            # Parse response
-            score = 50.0  # Default score
-            rationale = "Unable to generate detailed evaluation."
-            cited_pmids = literature_context.get("citations", [])
+            # Parse batch response
+            results = []
+            for i, dataset in enumerate(datasets):
+                # Look for pattern: DATASET N: SCORE=X | rationale
+                pattern = rf"DATASET\s*{i+1}\s*:\s*SCORE\s*=\s*(\d+(?:\.\d+)?)\s*\|\s*(.+?)(?=DATASET\s*\d+|$)"
+                match = re.search(pattern, response, re.IGNORECASE | re.DOTALL)
+                
+                if match:
+                    score = float(match.group(1))
+                    score = max(0.0, min(100.0, score))
+                    rationale = match.group(2).strip()
+                    if cited_pmids:
+                        rationale += f" [Cited: {', '.join(cited_pmids[:3])}]"
+                    results.append((score, rationale, cited_pmids[:5]))
+                else:
+                    # Fallback: try simpler pattern or default
+                    results.append((50.0, "Unable to parse evaluation.", []))
             
-            # Extract score
-            score_match = re.search(r"SCORE:\s*(\d+(?:\.\d+)?)", response, re.IGNORECASE)
-            if score_match:
-                score = float(score_match.group(1))
-                score = max(0.0, min(100.0, score))  # Clamp to 0-100
-            
-            # Extract rationale
-            rationale_match = re.search(
-                r"RATIONALE:\s*(.+?)(?:\n\n|\Z)", response, re.IGNORECASE | re.DOTALL
-            )
-            if rationale_match:
-                rationale = rationale_match.group(1).strip()
-            else:
-                # Fallback: use the response as rationale
-                rationale = response.strip()
-            
-            # Add literature citations to rationale if available
-            if cited_pmids:
-                citation_str = f" [Cited papers: {', '.join(cited_pmids[:5])}]"
-                rationale += citation_str
-            
-            return score, rationale, cited_pmids[:10]  # Limit to 10 citations
+            return results
             
         except Exception as e:
-            logger.error(f"LLM scoring failed for dataset {dataset.dataset_id}: {e}")
-            return 50.0, f"Error during evaluation: {str(e)}", []
+            logger.error(f"Batch LLM scoring failed: {e}")
+            # Return default scores for all datasets
+            return [(50.0, f"Error during evaluation: {str(e)}", []) for _ in datasets]
 
     async def rank(
         self, datasets: list[DatasetMetadata], research_question: str
@@ -301,7 +294,7 @@ RATIONALE: <explanation>
         
         logger.info(f"Ranking {len(datasets)} datasets for question: {research_question}")
         
-        # Step 1: Query literature for biological context
+        # Step 1: Query literature for biological context (1 LLM call)
         logger.info("Querying literature for biological context...")
         literature_context = await self._query_literature_context(research_question)
         
@@ -310,39 +303,43 @@ RATIONALE: <explanation>
         else:
             logger.warning("No literature context retrieved, proceeding with dataset metadata only")
         
-        # Step 2: Score each dataset
-        logger.info("Scoring datasets...")
+        # Step 2: Score datasets in batches (1 LLM call per batch of 10)
+        # This dramatically reduces API calls: 50 datasets = 5 calls instead of 50
+        logger.info("Scoring datasets in batches...")
         ranked_results = []
         
-        # Process datasets in parallel batches to speed up scoring
-        batch_size = 5
-        for i in range(0, len(datasets), batch_size):
-            batch = datasets[i : i + batch_size]
-            tasks = [
-                self._score_dataset_relevance(d, research_question, literature_context)
-                for d in batch
-            ]
-            scores = await asyncio.gather(*tasks, return_exceptions=True)
+        batch_size = 10  # Score 10 datasets per LLM call
+        batches = [datasets[i:i + batch_size] for i in range(0, len(datasets), batch_size)]
+        
+        logger.info(f"Processing {len(batches)} batches of up to {batch_size} datasets each")
+        
+        for batch_idx, batch in enumerate(batches):
+            logger.debug(f"Scoring batch {batch_idx + 1}/{len(batches)} ({len(batch)} datasets)")
             
-            for dataset, score_result in zip(batch, scores):
-                if isinstance(score_result, Exception):
-                    logger.error(f"Scoring failed for {dataset.dataset_id}: {score_result}")
-                    ranked_results.append(
-                        RankedResult(
-                            dataset=dataset,
-                            relevance_score=0.0,
-                            ranking_rationale=f"Error during evaluation: {str(score_result)}",
-                            cited_papers=[],
-                        )
-                    )
-                else:
-                    score, rationale, cited_pmids = score_result
+            try:
+                batch_results = await self._score_datasets_batch(
+                    batch, research_question, literature_context
+                )
+                
+                for dataset, (score, rationale, cited_pmids) in zip(batch, batch_results):
                     ranked_results.append(
                         RankedResult(
                             dataset=dataset,
                             relevance_score=score,
                             ranking_rationale=rationale,
                             cited_papers=cited_pmids,
+                        )
+                    )
+            except Exception as e:
+                logger.error(f"Batch {batch_idx + 1} scoring failed: {e}")
+                # Add default scores for failed batch
+                for dataset in batch:
+                    ranked_results.append(
+                        RankedResult(
+                            dataset=dataset,
+                            relevance_score=0.0,
+                            ranking_rationale=f"Error during evaluation: {str(e)}",
+                            cited_papers=[],
                         )
                     )
         

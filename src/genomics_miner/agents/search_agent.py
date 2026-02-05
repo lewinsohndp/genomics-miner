@@ -110,17 +110,26 @@ class SearchAgent:
         # Flatten results and handle exceptions
         all_datasets = []
         source_errors = []
+        source_successes = []
         for i, result in enumerate(results_lists):
             source_name = list(sources_to_query.keys())[i]
             if isinstance(result, Exception):
                 error_msg = f"{source_name}: {str(result)}"
-                logger.error(f"Error searching {source_name}: {result}", exc_info=True)
+                logger.warning(f"Error searching {source_name}: {result}")
                 source_errors.append(error_msg)
                 continue
+            source_successes.append(source_name)
             all_datasets.extend(result)
+            logger.info(f"Source {source_name} returned {len(result)} datasets")
+        
+        # Log search status
+        if source_successes:
+            logger.info(f"Successful sources: {source_successes}")
+        if source_errors:
+            logger.warning(f"Failed sources: {len(source_errors)}")
         
         # If all sources failed, raise an informative error
-        if not all_datasets and source_errors:
+        if not all_datasets and source_errors and not source_successes:
             error_summary = "\n".join(f"  - {err}" for err in source_errors)
             raise RuntimeError(
                 f"All data source searches failed:\n{error_summary}\n\n"
@@ -130,6 +139,9 @@ class SearchAgent:
                 "  - Missing API keys (check .env file)\n"
                 "  - Data source API outages"
             )
+        
+        # If some sources succeeded but returned no results, that's not an error
+        # Just log it for debugging
         
         # Deduplicate results
         deduplicated = self._deduplicate_datasets(all_datasets)
@@ -259,55 +271,92 @@ class SearchAgent:
 
     async def _map_tissue_to_ontology(self, tissue: str | None) -> str | None:
         """
-        Map tissue name to UBERON ontology term if possible.
+        Map tissue name to canonical form, keeping the original for search flexibility.
         
         Args:
             tissue: Tissue name (free text or UBERON term)
             
         Returns:
-            UBERON term ID if found, otherwise original tissue string
+            Original tissue string (sources handle text-based searching).
+            Ontology lookup is used internally for synonym expansion.
         """
         if not tissue:
             return None
         
-        # Check if it's already a UBERON term ID
+        # Check if it's already a UBERON term ID - try to get the name
         if tissue.upper().startswith("UBERON:"):
+            term = self.uberon.get_term(tissue)
+            if term:
+                return term.get("name", tissue)
             return tissue
         
-        # Search for matching UBERON term
-        matches = self.uberon.search_terms(tissue, limit=1)
-        if matches:
-            # Use the best match
-            return matches[0]["id"]
-        
-        # Return original if no match found
+        # Return the original term - let sources do text-based searching
+        # The user's input is usually more natural (e.g., "lung" works better than 
+        # the formal ontology term)
         return tissue
 
     async def _map_cell_type_to_ontology(self, cell_type: str | None) -> str | None:
         """
-        Map cell type name to Cell Ontology term if possible.
+        Map cell type name to canonical form, keeping the original for search flexibility.
         
         Args:
             cell_type: Cell type name (free text or Cell Ontology term)
             
         Returns:
-            Cell Ontology term ID if found, otherwise original cell_type string
+            Original cell type string (sources handle text-based searching).
         """
         if not cell_type:
             return None
         
-        # Check if it's already a Cell Ontology term ID
+        # Check if it's already a Cell Ontology term ID - try to get the name
         if cell_type.upper().startswith("CL:"):
+            term = self.cell_ontology.get_term(cell_type)
+            if term:
+                return term.get("name", cell_type)
             return cell_type
         
-        # Search for matching Cell Ontology term
-        matches = self.cell_ontology.search_terms(cell_type, limit=1)
-        if matches:
-            # Use the best match
-            return matches[0]["id"]
-        
-        # Return original if no match found
+        # Return the original term - let sources do text-based searching
         return cell_type
+    
+    def _expand_search_term(self, term: str) -> list[str]:
+        """
+        Expand a search term to include common variations.
+        
+        Args:
+            term: Original search term
+            
+        Returns:
+            List of term variations to search for
+        """
+        if not term:
+            return []
+        
+        variations = [term]
+        term_lower = term.lower()
+        
+        # Add singular/plural variations
+        if term_lower.endswith("s") and len(term_lower) > 2:
+            # "T cells" -> "T cell"
+            variations.append(term[:-1])
+        elif not term_lower.endswith("s"):
+            # "T cell" -> "T cells"
+            variations.append(term + "s")
+        
+        # Common cell type variations
+        if "cell" in term_lower:
+            # "T cell" -> "T-cell", "Tcell"
+            base = term_lower.replace(" cell", "").replace(" cells", "")
+            variations.append(f"{base}-cell")
+            variations.append(f"{base}cell")
+            variations.append(base)  # Just the type without "cell"
+        
+        # Add hyphenated variations
+        if " " in term:
+            variations.append(term.replace(" ", "-"))
+        if "-" in term:
+            variations.append(term.replace("-", " "))
+        
+        return list(set(variations))
 
     def _get_sources_to_query(self, source_list: list[str] | None) -> dict[str, Any]:
         """
@@ -354,18 +403,42 @@ class SearchAgent:
             List of datasets from this source
         """
         try:
-            logger.debug(f"Searching {source_name} with data_type={data_type}, tissue={tissue}, cell_type={cell_type}")
+            # Expand keywords with cell type and tissue variations for broader matching
+            expanded_keywords = list(keywords) if keywords else []
+            
+            # Add cell type variations to keywords for better text search coverage
+            if cell_type:
+                cell_type_variations = self._expand_search_term(cell_type)
+                # Add the main term and key variations
+                for variation in cell_type_variations[:3]:  # Limit to avoid too many terms
+                    if variation not in expanded_keywords:
+                        expanded_keywords.append(variation)
+            
+            # Add tissue variations to keywords
+            if tissue:
+                tissue_variations = self._expand_search_term(tissue)
+                for variation in tissue_variations[:2]:
+                    if variation not in expanded_keywords:
+                        expanded_keywords.append(variation)
+            
+            logger.debug(
+                f"Searching {source_name} with data_type={data_type}, "
+                f"tissue={tissue}, cell_type={cell_type}, "
+                f"keywords={expanded_keywords}"
+            )
+            
             results = await source.search(
                 data_type=data_type,
-                keywords=keywords,
+                keywords=expanded_keywords,
                 tissue=tissue,
                 cell_type=cell_type,
             )
-            logger.debug(f"Found {len(results)} datasets from {source_name}")
+            logger.info(f"Found {len(results)} datasets from {source_name}")
             return results
         except Exception as e:
             logger.error(f"Error searching {source_name}: {e}", exc_info=True)
-            return []
+            # Re-raise to allow parent to track the error
+            raise
 
     def _deduplicate_datasets(self, datasets: list[DatasetMetadata]) -> list[DatasetMetadata]:
         """

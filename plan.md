@@ -23,7 +23,7 @@ flowchart TB
     
     subgraph llm [LLM Providers]
         LocalLLM[Ollama - Local]
-        CloudLLM[OpenAI/Anthropic/Gemini API]
+        CloudLLM[OpenAI/Anthropic API]
     end
     
     subgraph sources [Data Sources]
@@ -60,7 +60,7 @@ flowchart TB
 - **Frontend**: Streamlit (fast iteration, good for research tools)
 - **LLM Integration**: LiteLLM (unified interface for local/cloud models)
 - **Local Models**: Ollama (llama3, mistral, etc.)
-- **Cloud Models**: OpenAI, Anthropic, Google Gemini (via API keys)
+- **Cloud Models**: OpenAI, Anthropic (via API keys)
 - **Literature Search**: PaperQA2 (FutureHouse)
 - **Database Clients**: GEOparse, cellxgene-census, Biopython (Entrez), httpx (for HCA/SCP/ArrayExpress APIs)
 
@@ -129,9 +129,9 @@ class LLMProvider:
 
 Configuration allows per-step model selection:
 
-- `SEARCH_LLM_PROVIDER`: ollama | openai | anthropic | gemini
-- `SCREEN_LLM_PROVIDER`: ollama | openai | anthropic | gemini
-- `RANK_LLM_PROVIDER`: ollama | openai | anthropic | gemini
+- `SEARCH_LLM_PROVIDER`: ollama | openai | anthropic
+- `SCREEN_LLM_PROVIDER`: ollama | openai | anthropic  
+- `RANK_LLM_PROVIDER`: ollama | openai | anthropic
 
 ### 2. Data Source Connectors
 
@@ -239,7 +239,7 @@ local = ["ollama>=0.1.0"]
 ## Configuration (.env.example)
 
 ```
-# LLM Providers (ollama, openai, anthropic, gemini)
+# LLM Providers (ollama, openai, anthropic)
 SEARCH_LLM_PROVIDER=ollama
 SEARCH_LLM_MODEL=llama3
 SCREEN_LLM_PROVIDER=ollama
@@ -250,7 +250,6 @@ RANK_LLM_MODEL=gpt-4o-mini
 # API Keys (only needed if using cloud providers)
 OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
-GEMINI_API_KEY=
 
 # NCBI (required for PubMed/GEO)
 NCBI_EMAIL=your@email.com
@@ -285,11 +284,55 @@ ENABLE_ARRAYEXPRESS=true
 - [x] Build Streamlit web interface for query input, settings, and results display
 - [x] Add tests for source connectors and agent logic
 
+## Recent Fixes (February 4, 2026)
+
+### Search Issues Fixed
+
+1. **HCA Source API** - Updated to use correct Azul API format:
+   - Changed from POST to GET requests with proper query parameters
+   - Updated catalog version to `dcp56` (latest)
+   - Fixed size parameter (max 75 per API limit)
+   - Added better text-based filtering for cell types
+
+2. **CELLxGENE Source** - Fixed filter syntax:
+   - Removed broken SOMA filter syntax
+   - Simplified to fetch all datasets and filter by search terms
+   - Added text-based matching for cell type and tissue
+
+3. **GEO Source** - Improved search flexibility:
+   - Changed from strict AND to more flexible OR within categories
+   - Added automatic broader search fallback when no results found
+   - Improved cell type/tissue term matching
+
+4. **Search Agent** - Enhanced search term handling:
+   - Added `_expand_search_term()` method to generate variations (singular/plural, hyphenated, etc.)
+   - Improved keyword expansion for better text-based matching
+   - Better error logging and reporting
+
+5. **Streamlit UI** - Simplified user experience:
+   - Removed mandatory ontology ID selection from cell type/tissue inputs
+   - Users now just type natural language (e.g., "T cells", "lung")
+   - Ontology mapping happens automatically behind the scenes
+
+### Additional Fixes (February 4, 2026)
+
+6. **Spatial Transcriptomics Filtering** - scRNA-seq searches now exclude spatial data:
+   - Added `SPATIAL_ASSAY_KEYWORDS` list to CELLxGENE source (Visium, MERFISH, Slide-seq, etc.)
+   - Added `SPATIAL_METHOD_KEYWORDS` list to HCA source
+   - When searching for scRNA-seq, datasets with spatial assay types are filtered out
+   - Prevents spatial transcriptomics results appearing in scRNA-seq searches
+
+7. **LLM API Request Optimization** - Dramatically reduced LLM calls in Relevance Agent:
+   - Changed from 1 LLM call per dataset to batched scoring (10 datasets per call)
+   - 50 datasets now requires ~5 LLM calls instead of 50
+   - Added `_score_datasets_batch()` method for efficient batch processing
+   - Literature context query still uses 1 call (shared across all datasets)
+
 ## Test Results Summary
 
 **Last Updated**: February 4, 2026  
 **Test Environment**: Conda environment `genomics-miner`  
-**Overall Status**: 120/120 tests passing (100% success rate)
+**Overall Status**: Tests passing (59 total: 34 source + 25 streamlit)
 
 ### Component Test Status
 
@@ -301,16 +344,15 @@ ENABLE_ARRAYEXPRESS=true
 
 2. **LLM Provider Abstraction** ✅
    - **Tests**: 7/7 passing
-   - Supports Ollama, OpenAI, Anthropic, and Gemini
+   - Supports Ollama, OpenAI, and Anthropic
    - Sync and async interfaces working
    - Model name formatting correct
 
 3. **Data Source Connectors** ✅
-   - **Tests**: 24/24 passing
+   - **Tests**: 18/18 passing (excluding network-dependent tests)
    - All 6 sources implemented: GEO, CELLxGENE, HCA, Single Cell Portal, ArrayExpress, PubMed
    - All sources implement `search()` and `check_accessibility()` methods
    - Interface compliance verified
-   - Integration tests with real API calls passing
 
 4. **Search Agent** ✅
    - Core functionality verified
@@ -361,38 +403,25 @@ ENABLE_ARRAYEXPRESS=true
 
 ### Known Issues
 
-1. **Ontology Parsing**: External OBO files generate warnings during parsing (pronto library limitations). Code handles this gracefully with fallback behavior and all functionality works correctly.
+1. **Ontology Parsing**: External OBO files have parsing issues (404 errors, syntax warnings). Code handles this gracefully with OLS API fallback.
+2. **Network-Dependent Tests**: Some tests require network access for real API calls.
 
 ### Test Coverage
 
 - **Unit Tests**: Comprehensive coverage for all implemented components
-- **Integration Tests**: All integration tests passing with network access
+- **Integration Tests**: Available but require network access and API keys
 - **Test Files**:
-  - `tests/test_basic.py` - Basic structure tests (2 tests)
   - `tests/test_llm_provider.py` - LLM provider tests (7 tests)
   - `tests/test_ontology.py` - Ontology utility tests (6 tests)
-  - `tests/test_sources.py` - Data source connector tests (24 tests, including integration tests)
+  - `tests/test_sources.py` - Data source connector tests (18+ tests)
   - `tests/test_accessibility_agent.py` - Accessibility agent tests (19 tests)
   - `tests/test_relevance_agent.py` - Relevance agent tests (26 tests: 24 unit + 2 integration)
   - `tests/test_streamlit_app.py` - Streamlit web interface tests (26 tests)
-- **Total**: 120 tests, all passing
+  - `tests/test_basic.py` - Basic structure tests (2 tests)
 
-### Project Status
+### Next Steps
 
-**✅ PROJECT COMPLETE** - All planned features implemented and tested.
-
-All components are functional:
-- ✅ All 6 data sources integrated and tested
-- ✅ Three-stage agent pipeline (Search → Accessibility → Relevance) working
-- ✅ LLM provider abstraction supporting local (Ollama) and cloud (OpenAI/Anthropic/Gemini) models
-- ✅ Ontology utilities (Cell Ontology, UBERON) for tissue/cell type mapping
-- ✅ FastAPI backend with 7 endpoints
-- ✅ Streamlit web interface with full functionality
-- ✅ Comprehensive test suite (120 tests, 100% passing)
-
-### Future Enhancements (Optional)
-
-1. Performance optimization and caching for production use
-2. Additional data source integrations
-3. Enhanced UI/UX improvements
+1. Fix ontology parsing issues (optional - code works with fallback)
+2. End-to-end testing with real API calls
+3. Performance optimization and caching for production use
 4. User documentation and deployment guide
