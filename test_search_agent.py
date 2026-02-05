@@ -5,6 +5,8 @@ import asyncio
 import logging
 import sys
 
+import pytest
+
 # Set up logging
 logging.basicConfig(
     level=logging.INFO,
@@ -13,6 +15,8 @@ logging.basicConfig(
 
 from genomics_miner.agents import SearchAgent
 
+
+@pytest.mark.asyncio
 async def test_search_agent():
     """Test SearchAgent features."""
     print("=" * 60)
