@@ -288,6 +288,7 @@ def main():
                     "total_found": results_data.get("total_found", 0),
                     "total_accessible": results_data.get("total_accessible", 0),
                     "total_ranked": results_data.get("total_ranked", 0),
+                    "errors": results_data.get("errors"),
                 }
 
             except httpx.HTTPStatusError as e:
@@ -296,7 +297,28 @@ def main():
                     error_detail = e.response.json().get("detail", str(e))
                 except:
                     error_detail = str(e)
-                st.error(f"❌ API Error ({e.response.status_code}): {error_detail}")
+                
+                # Format error message nicely
+                st.error(f"❌ API Error ({e.response.status_code})")
+                
+                # Display error detail in an expander for long messages
+                if len(error_detail) > 200:
+                    with st.expander("Error Details", expanded=True):
+                        st.text(error_detail)
+                else:
+                    st.error(error_detail)
+                
+                # Add helpful suggestions based on status code
+                if e.response.status_code == 503:
+                    st.info("💡 **Configuration Issue Detected**\n\n"
+                           "This usually means:\n"
+                           "  - **Ollama not running**: Start it with `ollama serve`\n"
+                           "  - **Missing API keys**: Check your `.env` file\n"
+                           "  - **Model not installed**: Run `ollama pull <model-name>`\n\n"
+                           "Check the error details above for specific guidance.")
+                elif e.response.status_code == 400:
+                    st.info("💡 Check your query parameters and try again.")
+                
                 st.session_state.search_results = None
             except httpx.TimeoutException:
                 st.error("⏱️ Request timed out. The search may be taking longer than expected.")
@@ -316,12 +338,31 @@ def main():
 
         if not results:
             st.warning("⚠️ No datasets found matching your criteria")
+            
+            # Display errors if available
+            if metadata and metadata.get("errors"):
+                st.error("**Issues encountered during search:**")
+                for error in metadata["errors"]:
+                    with st.expander("Error Details", expanded=True):
+                        st.text(error)
+            
             if metadata:
                 st.info(
                     f"Found {metadata['total_found']} datasets, "
                     f"{metadata['total_accessible']} accessible, "
                     f"{metadata['total_ranked']} ranked"
                 )
+                
+                # Provide helpful suggestions if no results
+                if metadata['total_found'] == 0:
+                    st.info("💡 **Suggestions:**\n"
+                           "  - Try broader search terms\n"
+                           "  - Check that data sources are enabled\n"
+                           "  - Verify network connectivity\n"
+                           "  - Check server logs for data source errors")
+                elif metadata['total_found'] > 0 and metadata['total_accessible'] == 0:
+                    st.info("💡 **Found datasets but none are accessible.**\n"
+                           "This may indicate authentication requirements or data format issues.")
         else:
             # Results summary
             st.success(f"✅ Found {len(results)} relevant datasets")

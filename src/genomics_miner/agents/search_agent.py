@@ -109,12 +109,27 @@ class SearchAgent:
         
         # Flatten results and handle exceptions
         all_datasets = []
+        source_errors = []
         for i, result in enumerate(results_lists):
             source_name = list(sources_to_query.keys())[i]
             if isinstance(result, Exception):
-                logger.error(f"Error searching {source_name}: {result}")
+                error_msg = f"{source_name}: {str(result)}"
+                logger.error(f"Error searching {source_name}: {result}", exc_info=True)
+                source_errors.append(error_msg)
                 continue
             all_datasets.extend(result)
+        
+        # If all sources failed, raise an informative error
+        if not all_datasets and source_errors:
+            error_summary = "\n".join(f"  - {err}" for err in source_errors)
+            raise RuntimeError(
+                f"All data source searches failed:\n{error_summary}\n\n"
+                "This may be due to:\n"
+                "  - Network connectivity issues\n"
+                "  - API rate limits\n"
+                "  - Missing API keys (check .env file)\n"
+                "  - Data source API outages"
+            )
         
         # Deduplicate results
         deduplicated = self._deduplicate_datasets(all_datasets)
@@ -223,7 +238,18 @@ class SearchAgent:
             return result
             
         except Exception as e:
+            error_msg = str(e)
             logger.warning(f"Failed to extract query info with LLM: {e}. Using provided values.")
+            # If it's a connection/configuration error, raise it so user knows
+            if "not running" in error_msg.lower() or "api key" in error_msg.lower() or "connection" in error_msg.lower():
+                raise RuntimeError(
+                    f"LLM provider ({self.llm.provider}/{self.llm.model}) is not available: {error_msg}\n\n"
+                    "Please check:\n"
+                    f"  - If using Ollama: Is it running? (ollama serve)\n"
+                    f"  - If using cloud provider: Is API key configured in .env?\n"
+                    f"  - Check configuration in .env: SEARCH_LLM_PROVIDER, SEARCH_LLM_MODEL"
+                ) from e
+            # For other errors (parsing, etc.), fall back to provided values
             return {
                 "data_type": data_type,
                 "tissue": tissue,

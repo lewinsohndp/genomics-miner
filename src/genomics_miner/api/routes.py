@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from genomics_miner.agents.accessibility_agent import AccessibilityAgent
+from genomics_miner.agents.llm_provider import validate_llm_provider_async
 from genomics_miner.agents.relevance_agent import RelevanceAgent
 from genomics_miner.agents.search_agent import SearchAgent
 from genomics_miner.config import settings
@@ -65,6 +66,7 @@ class SearchResponse(BaseModel):
     total_found: int
     total_accessible: int
     total_ranked: int
+    errors: list[str] | None = None  # Optional list of error messages
 
 
 @router.post("/search", response_model=SearchResponse)
@@ -99,6 +101,38 @@ async def search_datasets(query: SearchQuery) -> SearchResponse:
             f"sources={query.sources}"
         )
 
+        # Validate LLM providers before starting
+        validation_errors = []
+        
+        # Validate search LLM provider
+        search_valid, search_error = await validate_llm_provider_async(
+            settings.search_llm_provider, settings.search_llm_model
+        )
+        if not search_valid:
+            validation_errors.append(f"Search Agent LLM: {search_error}")
+        
+        # Validate accessibility screener LLM provider
+        screen_valid, screen_error = await validate_llm_provider_async(
+            settings.screen_llm_provider, settings.screen_llm_model
+        )
+        if not screen_valid:
+            validation_errors.append(f"Accessibility Screener LLM: {screen_error}")
+        
+        # Validate relevance ranker LLM provider
+        rank_valid, rank_error = await validate_llm_provider_async(
+            settings.rank_llm_provider, settings.rank_llm_model
+        )
+        if not rank_valid:
+            validation_errors.append(f"Relevance Ranker LLM: {rank_error}")
+        
+        if validation_errors:
+            error_message = "LLM provider configuration errors:\n" + "\n".join(f"  - {err}" for err in validation_errors)
+            logger.error(error_message)
+            raise HTTPException(
+                status_code=503,
+                detail=error_message
+            )
+
         # Stage 1: Search
         search_agent = SearchAgent()
         datasets = await search_agent.search(
@@ -117,6 +151,7 @@ async def search_datasets(query: SearchQuery) -> SearchResponse:
                 total_found=0,
                 total_accessible=0,
                 total_ranked=0,
+                errors=["No datasets found. This may be due to:\n  - No matching datasets in selected sources\n  - Data source API errors (check logs)\n  - Network connectivity issues"],
             )
 
         # Stage 2: Accessibility screening
@@ -132,6 +167,7 @@ async def search_datasets(query: SearchQuery) -> SearchResponse:
                 total_found=total_found,
                 total_accessible=0,
                 total_ranked=0,
+                errors=[f"Found {total_found} datasets but none were accessible. This may indicate:\n  - Data sources require authentication\n  - Data formats are not available\n  - Accessibility checking failed (check logs)"],
             )
 
         # Stage 3: Relevance ranking
@@ -149,14 +185,29 @@ async def search_datasets(query: SearchQuery) -> SearchResponse:
             total_found=total_found,
             total_accessible=total_accessible,
             total_ranked=total_ranked,
+            errors=None,
         )
 
     except ValueError as e:
         logger.error(f"Invalid query: {e}")
         raise HTTPException(status_code=400, detail=f"Invalid query: {str(e)}")
+    except HTTPException:
+        # Re-raise HTTP exceptions (like validation errors)
+        raise
+    except RuntimeError as e:
+        # RuntimeError from search agent or LLM provider
+        logger.exception(f"Search failed: {e}")
+        raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
         logger.exception(f"Search failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Search failed: {str(e)}")
+        error_detail = str(e)
+        # Make error messages more user-friendly
+        if "not running" in error_detail.lower() or "api key" in error_detail.lower():
+            raise HTTPException(
+                status_code=503,
+                detail=f"Configuration error: {error_detail}\n\nPlease check your .env file and ensure LLM providers are properly configured."
+            )
+        raise HTTPException(status_code=500, detail=f"Search failed: {error_detail}")
 
 
 @router.get("/sources", response_model=list[SourceInfo])
