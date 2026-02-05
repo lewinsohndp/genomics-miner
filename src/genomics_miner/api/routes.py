@@ -357,6 +357,9 @@ async def search_datasets_stream(query: SearchQuery):
             total_sources = len(source_names)
             all_datasets = []
             
+            # Track search queries for each source
+            source_search_queries = {}
+            
             # Search each source and report progress
             for i, source_name in enumerate(source_names):
                 yield send_event("progress", {
@@ -382,6 +385,10 @@ async def search_datasets_stream(query: SearchQuery):
                         cell_type=query.cell_type,
                     )
                     all_datasets.extend(results)
+                    
+                    # Capture search query if available (currently only GEO)
+                    if hasattr(source, 'last_search_query') and source.last_search_query:
+                        source_search_queries[source_name] = source.last_search_query
                 except Exception as e:
                     logger.warning(f"Source {source_name} failed: {e}")
             
@@ -401,6 +408,7 @@ async def search_datasets_stream(query: SearchQuery):
                 "completed": total_sources,
                 "total": total_sources,
                 "datasets_found": total_found,
+                "search_queries": source_search_queries,
             })
             
             if not datasets:

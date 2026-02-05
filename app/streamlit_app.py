@@ -324,6 +324,7 @@ def main():
         final_datasets_found = 0
         final_accessible = 0
         final_ranked = 0
+        search_queries = {}  # Track search queries from each source
         
         try:
             # Use streaming endpoint
@@ -356,8 +357,9 @@ def main():
                             datasets_found = data.get("datasets_found")
                             
                             if datasets_found is not None:
-                                # Search complete
+                                # Search complete - capture search queries
                                 final_datasets_found = datasets_found
+                                search_queries = data.get("search_queries", {})
                                 search_label.markdown(f"**✅ Searching sources** — Found {datasets_found} datasets")
                                 search_bar.code(make_progress_bar(total, total), language=None)
                             else:
@@ -420,6 +422,7 @@ def main():
                     "total_accessible": result_data.get("total_accessible", 0),
                     "total_ranked": result_data.get("total_ranked", 0),
                     "errors": None,
+                    "search_queries": search_queries,
                 }
                 
         except httpx.HTTPStatusError as e:
@@ -490,6 +493,14 @@ def main():
                     st.metric("Accessible", metadata["total_accessible"])
                 with col3:
                     st.metric("Ranked", metadata["total_ranked"])
+                
+                # Display search queries used by each source
+                search_queries = metadata.get("search_queries", {})
+                if search_queries:
+                    with st.expander("🔍 Search Queries Used", expanded=False):
+                        for source_name, query_str in search_queries.items():
+                            st.markdown(f"**{source_name.upper()}**")
+                            st.code(query_str, language=None)
 
             # Export options
             st.subheader("📥 Export Results")

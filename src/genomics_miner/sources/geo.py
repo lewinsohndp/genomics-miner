@@ -22,6 +22,8 @@ class GEOSource(DataSource):
         Entrez.email = settings.ncbi_email
         if settings.ncbi_api_key:
             Entrez.api_key = settings.ncbi_api_key
+        # Store the last search query for debugging/display purposes
+        self.last_search_query: str | None = None
 
     async def search(
         self, data_type: str, keywords: list[str], tissue: str | None = None, cell_type: str | None = None
@@ -67,6 +69,8 @@ class GEOSource(DataSource):
         
         query = " AND ".join(query_parts) if query_parts else "single cell[All Fields]"
         
+        # Store the query for debugging/display purposes
+        self.last_search_query = query
         logger.debug(f"GEO search query: {query}")
         
         # Search GEO DataSets database
