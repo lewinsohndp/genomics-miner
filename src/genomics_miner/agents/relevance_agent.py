@@ -1,6 +1,5 @@
 """Relevance ranking agent using literature-informed scoring."""
 
-import asyncio
 import logging
 import re
 from typing import Any
@@ -53,57 +52,19 @@ class RelevanceAgent:
                 f"Focus on experimental approaches, datasets used, and biological context."
             )
 
-            # Query PaperQA2 - it can search PubMed directly or use pre-added papers
-            # Run in executor since PaperQA2 may not be fully async
-            loop = asyncio.get_event_loop()
-
-            def query_papers():
-                """Query papers synchronously."""
-                try:
-                    # PaperQA2's query_gen can search PubMed if no papers are added
-                    # or query from pre-added papers
-                    results = list(
-                        docs.query_gen(
-                            query,
-                            length_prompt="use 200-300 words",
-                            marginal_relevance=True,
-                            k=5,  # Retrieve top 5 papers
-                            max_sources=5,
-                        )
-                    )
-                    if results:
-                        # Get the most recent/complete result
-                        result = results[-1]
-                        answer = ""
-                        context = ""
-
-                        # Extract answer and context from result
-                        if hasattr(result, "formatted_answer"):
-                            answer = str(result.formatted_answer)
-                        elif hasattr(result, "answer"):
-                            answer = str(result.answer)
-                        elif hasattr(result, "text"):
-                            answer = str(result.text)
-
-                        if hasattr(result, "context"):
-                            context = str(result.context)
-                        elif hasattr(result, "sources"):
-                            # Build context from sources
-                            context = "\n".join([str(s) for s in result.sources[:3]])
-
-                        return {
-                            "answer": answer,
-                            "context": context,
-                            "citations": self._extract_citations(result),
-                        }
-                    return {"answer": "", "context": "", "citations": []}
-                except Exception as e:
-                    logger.warning(f"PaperQA2 query failed: {e}")
-                    # If PaperQA2 fails, return empty context
-                    # (will fall back to metadata-only scoring)
-                    return {"answer": "", "context": "", "citations": []}
-
-            return await loop.run_in_executor(None, query_papers)
+            # PaperQA2 aquery is async and returns a single PQASession
+            try:
+                session = await docs.aquery(query)
+                answer = session.formatted_answer or session.answer or ""
+                context = session.context or ""
+                return {
+                    "answer": answer,
+                    "context": context,
+                    "citations": self._extract_citations(session),
+                }
+            except Exception as e:
+                logger.warning(f"PaperQA2 query failed: {e}")
+                return {"answer": "", "context": "", "citations": []}
 
         except Exception as e:
             logger.warning(f"Literature query failed: {e}")
@@ -121,15 +82,18 @@ class RelevanceAgent:
         """
         citations = []
         try:
-            # Try to extract citations from result
-            # PaperQA2 results may have citations in various formats
+            # Collect text to search for PMIDs (PaperQA2 PQASession: references, contexts, formatted_answer, context)
+            text_to_search = ""
+            if hasattr(result, "references") and result.references:
+                text_to_search += str(result.references)
+            if hasattr(result, "contexts") and result.contexts:
+                for ctx in result.contexts:
+                    text_to_search += getattr(ctx, "text", "") or getattr(ctx, "context", "") or ""
             if hasattr(result, "citations"):
-                citations = result.citations
+                citations = list(result.citations)
             elif hasattr(result, "sources"):
-                # Extract PMIDs from sources
                 for source in result.sources:
                     if hasattr(source, "key"):
-                        # Look for PMID pattern in key or citation
                         pmid_match = re.search(r"PMID[:\s]*(\d+)", str(source.key), re.IGNORECASE)
                         if pmid_match:
                             citations.append(pmid_match.group(1))
@@ -140,8 +104,6 @@ class RelevanceAgent:
                         if pmid_match:
                             citations.append(pmid_match.group(1))
 
-            # Also try to extract from formatted answer/context
-            text_to_search = ""
             if hasattr(result, "formatted_answer"):
                 text_to_search += str(result.formatted_answer)
             if hasattr(result, "context"):

@@ -1,6 +1,6 @@
 """Tests for relevance ranking agent."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -99,21 +99,18 @@ class TestRelevanceAgent:
         """Test successful literature context query."""
         agent = RelevanceAgent()
 
-        # Mock PaperQA2 result
+        # Mock PaperQA2 PQASession result (aquery returns a single session)
         mock_result = MagicMock()
         mock_result.formatted_answer = "T cells play a crucial role in cancer immunity..."
+        mock_result.answer = mock_result.formatted_answer
         mock_result.context = "Recent studies show..."
-        mock_result.sources = []
+        mock_result.references = ""
+        mock_result.contexts = []
 
         with patch.object(agent, "_get_paperqa_docs") as mock_get_docs:
             mock_docs = MagicMock()
             mock_get_docs.return_value = mock_docs
-
-            # Mock query_gen to return a generator
-            def mock_query_gen(*args, **kwargs):
-                yield mock_result
-
-            mock_docs.query_gen = mock_query_gen
+            mock_docs.aquery = AsyncMock(return_value=mock_result)
 
             context = await agent._query_literature_context(
                 "What is the role of T cells in cancer?"
@@ -125,19 +122,20 @@ class TestRelevanceAgent:
 
     @pytest.mark.asyncio
     async def test_query_literature_context_no_results(self):
-        """Test literature query with no results."""
+        """Test literature query with empty session (no answer/context)."""
         agent = RelevanceAgent()
+
+        mock_result = MagicMock()
+        mock_result.formatted_answer = ""
+        mock_result.answer = ""
+        mock_result.context = ""
+        mock_result.references = ""
+        mock_result.contexts = []
 
         with patch.object(agent, "_get_paperqa_docs") as mock_get_docs:
             mock_docs = MagicMock()
             mock_get_docs.return_value = mock_docs
-
-            # Mock query_gen to return empty generator
-            def mock_query_gen(*args, **kwargs):
-                return
-                yield  # Empty generator
-
-            mock_docs.query_gen = mock_query_gen
+            mock_docs.aquery = AsyncMock(return_value=mock_result)
 
             context = await agent._query_literature_context("Test question")
 
