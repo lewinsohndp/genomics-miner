@@ -1,6 +1,8 @@
 # Genomics Dataset Miner
 
-Build a web application that uses LLM agents to discover, screen, and rank single-cell genomics datasets from multiple public repositories based on data type and research questions.
+Build a web application that uses LLM agents to discover, screen, and rank single-cell genomics datasets from public repositories based on data type and research questions.
+
+**MVP**: GEO (Gene Expression Omnibus) only. Other sources may be added later.
 
 ## Architecture Overview
 
@@ -26,13 +28,8 @@ flowchart TB
         CloudLLM[OpenAI/Anthropic API]
     end
     
-    subgraph sources [Data Sources]
-        PubMed[PubMed/PaperQA2]
+    subgraph sources [Data Sources - MVP]
         GEO[GEO]
-        CELLxGENE[CELLxGENE Census]
-        SCP[Single Cell Portal]
-        HCA[Human Cell Atlas]
-        AE[ArrayExpress]
     end
     
     UI --> API
@@ -41,12 +38,7 @@ flowchart TB
     Orchestrator --> ScreenAgent
     Orchestrator --> RankAgent
     
-    SearchAgent --> PubMed
     SearchAgent --> GEO
-    SearchAgent --> CELLxGENE
-    SearchAgent --> SCP
-    SearchAgent --> HCA
-    SearchAgent --> AE
     
     ScreenAgent --> LocalLLM
     ScreenAgent --> CloudLLM
@@ -62,7 +54,7 @@ flowchart TB
 - **Local Models**: Ollama (llama3, mistral, etc.)
 - **Cloud Models**: OpenAI, Anthropic (via API keys)
 - **Literature Search**: PaperQA2 (FutureHouse)
-- **Database Clients**: GEOparse, cellxgene-census, Biopython (Entrez), httpx (for HCA/SCP/ArrayExpress APIs)
+- **Database Clients**: GEOparse, Biopython (Entrez) for GEO
 
 ## Project Structure
 
@@ -79,12 +71,7 @@ genomics-miner/
 │       ├── sources/               # Database connectors
 │       │   ├── __init__.py
 │       │   ├── base.py            # Abstract base class
-│       │   ├── pubmed.py          # PubMed via Entrez + PaperQA2
-│       │   ├── geo.py             # GEO via GEOparse
-│       │   ├── cellxgene.py       # CELLxGENE Census API
-│       │   ├── single_cell_portal.py
-│       │   ├── hca.py             # Human Cell Atlas
-│       │   └── arrayexpress.py
+│       │   └── geo.py             # GEO via GEOparse (MVP: only data source)
 │       ├── agents/                # LLM agent logic
 │       │   ├── __init__.py
 │       │   ├── llm_provider.py    # LiteLLM wrapper (local/cloud)
@@ -148,14 +135,9 @@ class DataSource(ABC):
         """Check if dataset is downloadable and in what formats"""
 ```
 
-**Key libraries per source**:
+**Key libraries (MVP)**:
 
 - **GEO**: `GEOparse` + Biopython `Entrez.esearch`
-- **CELLxGENE**: `cellxgene-census` (`open_soma()`, metadata queries)
-- **HCA**: HCA Data Portal API via `httpx` (Python package deprecated)
-- **PubMed**: `paper-qa` (PaperQA2) for literature + Entrez for metadata
-- **Single Cell Portal**: REST API via `httpx`
-- **ArrayExpress**: REST API via `httpx`
 
 ### 3. Three-Stage Agent Pipeline
 
@@ -166,12 +148,9 @@ class DataSource(ABC):
   - Tissue/organ specificity (e.g., "lung", "brain", "tumor microenvironment")
   - Cell type constraints (e.g., "T cells", "macrophages", "neurons")
 - Uses LLM to interpret natural language queries and map to ontology terms (Cell Ontology, UBERON for tissues)
-- Queries all enabled sources in parallel with tissue/cell type filters where APIs support it:
-  - CELLxGENE: Native filtering via `cell_type`, `tissue` columns
-  - HCA: Filtering via organ/cell type metadata
-  - GEO/SCP: Keyword-based filtering, then LLM post-filters results
-- Deduplicates results (same dataset may appear in multiple sources)
-- Uses PaperQA2 to find relevant papers, then extracts dataset accessions
+- Queries GEO with tissue/cell type and keyword-based filtering; LLM post-filters results where needed
+- Deduplicates results by dataset ID
+- Relevance ranker uses PaperQA2 for literature-informed scoring
 
 **Stage 2: Accessibility Screener**
 
@@ -205,7 +184,7 @@ Simple, functional UI with:
   - Data type selector (modality: scRNA-seq, multiome, ATAC, etc.)
   - Must haves (optional free text: species, cell type, tissue, or other strict requirements; ontology mapping is applied internally)
   - Free-text research question (used to narrow the search and rank by relevance)
-- **Source Selection**: Checkboxes for which databases to search
+- **Source Selection**: MVP shows GEO only (single source)
 - **LLM Settings**: Dropdowns for local vs. cloud per step
 - **Results View**: Sortable table with dataset info, accessibility status, relevance score, and ranking rationale
 - **Export**: Download results as CSV/JSON
@@ -221,8 +200,6 @@ dependencies = [
     "litellm>=1.30.0",
     "paper-qa>=2026.1.0",
     "GEOparse>=2.0.0",
-    "cellxgene-census>=1.0.0",
-    "hca>=0.1.0",
     "biopython>=1.83",
     "httpx>=0.26.0",
     "pydantic>=2.5.0",
@@ -250,16 +227,12 @@ RANK_LLM_MODEL=gpt-4o-mini
 OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
 
-# NCBI (required for PubMed/GEO)
+# NCBI (required for GEO)
 NCBI_EMAIL=your@email.com
 NCBI_API_KEY=
 
-# Data sources to enable
+# Data source (MVP: GEO only)
 ENABLE_GEO=true
-ENABLE_CELLXGENE=true
-ENABLE_SCP=true
-ENABLE_HCA=true
-ENABLE_ARRAYEXPRESS=true
 ```
 
 ## Cost Optimization Strategy
@@ -274,7 +247,7 @@ ENABLE_ARRAYEXPRESS=true
 
 - [x] Initialize Python project with pyproject.toml, dependencies, and folder structure
 - [x] Implement LLM provider abstraction with LiteLLM (supports Ollama + cloud APIs)
-- [x] Build data source connectors: GEO, CELLxGENE, Single Cell Portal, HCA, ArrayExpress, PubMed
+- [x] Build data source connectors (MVP: GEO only)
 - [x] Implement Cell Ontology and UBERON utilities for tissue/cell type term mapping and autocomplete
 - [x] Implement search agent with tissue/cell type filtering, ontology mapping, and multi-source deduplication
 - [x] Implement accessibility screener to check data availability and formats
@@ -287,41 +260,24 @@ ENABLE_ARRAYEXPRESS=true
 
 ### Search Issues Fixed
 
-1. **HCA Source API** - Updated to use correct Azul API format:
-   - Changed from POST to GET requests with proper query parameters
-   - Updated catalog version to `dcp56` (latest)
-   - Fixed size parameter (max 75 per API limit)
-   - Added better text-based filtering for cell types
-
-2. **CELLxGENE Source** - Fixed filter syntax:
-   - Removed broken SOMA filter syntax
-   - Simplified to fetch all datasets and filter by search terms
-   - Added text-based matching for cell type and tissue
-
-3. **GEO Source** - Improved search flexibility:
+1. **GEO Source** - Improved search flexibility:
    - Changed from strict AND to more flexible OR within categories
    - Added automatic broader search fallback when no results found
    - Improved cell type/tissue term matching
 
-4. **Search Agent** - Enhanced search term handling:
+2. **Search Agent** - Enhanced search term handling:
    - Added `_expand_search_term()` method to generate variations (singular/plural, hyphenated, etc.)
    - Improved keyword expansion for better text-based matching
    - Better error logging and reporting
 
-5. **Streamlit UI** - Simplified user experience:
+3. **Streamlit UI** - Simplified user experience:
    - Removed mandatory ontology ID selection from cell type/tissue inputs
    - Users now just type natural language (e.g., "T cells", "lung")
    - Ontology mapping happens automatically behind the scenes
 
 ### Additional Fixes (February 4, 2026)
 
-6. **Spatial Transcriptomics Filtering** - scRNA-seq searches now exclude spatial data:
-   - Added `SPATIAL_ASSAY_KEYWORDS` list to CELLxGENE source (Visium, MERFISH, Slide-seq, etc.)
-   - Added `SPATIAL_METHOD_KEYWORDS` list to HCA source
-   - When searching for scRNA-seq, datasets with spatial assay types are filtered out
-   - Prevents spatial transcriptomics results appearing in scRNA-seq searches
-
-7. **LLM API Request Optimization** - Dramatically reduced LLM calls in Relevance Agent:
+4. **LLM API Request Optimization** - Dramatically reduced LLM calls in Relevance Agent:
    - Changed from 1 LLM call per dataset to batched scoring (10 datasets per call)
    - 50 datasets now requires ~5 LLM calls instead of 50
    - Added `_score_datasets_batch()` method for efficient batch processing
@@ -349,7 +305,7 @@ ENABLE_ARRAYEXPRESS=true
 
 3. **Data Source Connectors** ✅
    - **Tests**: 18/18 passing (excluding network-dependent tests)
-   - All 6 sources implemented: GEO, CELLxGENE, HCA, Single Cell Portal, ArrayExpress, PubMed
+   - GEO source implemented (MVP: single source)
    - All sources implement `search()` and `check_accessibility()` methods
    - Interface compliance verified
 

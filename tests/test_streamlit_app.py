@@ -130,19 +130,13 @@ class TestSourcesFunction:
                 "enabled": True,
                 "description": "Gene Expression Omnibus",
             },
-            {
-                "id": "cellxgene",
-                "name": "CELLxGENE",
-                "enabled": True,
-                "description": "CELLxGENE Census",
-            },
         ]
         mock_response.raise_for_status = MagicMock()
         mock_get.return_value = mock_response
 
         result = get_sources()
 
-        assert len(result) == 2
+        assert len(result) == 1
         assert result[0]["id"] == "geo"
         assert result[0]["name"] == "GEO"
         mock_get.assert_called_once()
@@ -313,7 +307,7 @@ class TestStreamlitAppIntegration:
             "data_type": "scRNA-seq",
             "must_haves": "human, T cells, lung",
             "research_question": "How do T cells respond to immunotherapy?",
-            "sources": ["geo", "cellxgene"],
+            "sources": ["geo"],
         }
 
         # Verify structure

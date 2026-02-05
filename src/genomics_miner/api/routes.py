@@ -99,7 +99,7 @@ async def search_datasets(query: SearchQuery) -> SearchResponse:
             - data_type: Type of genomics data (e.g., "scRNA-seq", "ATAC-seq", "multiome")
             - must_haves: Optional strict requirements (modality, species, cell type, tissue; free text)
             - research_question: Research question to evaluate datasets against
-            - sources: Optional list of source IDs to search (e.g., ["geo", "cellxgene"])
+            - sources: Optional list of source IDs to search (MVP: ["geo"] only)
 
     Returns:
         SearchResponse with ranked results and statistics
@@ -596,36 +596,6 @@ async def list_sources() -> list[SourceInfo]:
             name="GEO (Gene Expression Omnibus)",
             enabled=settings.enable_geo,
             description="NCBI's Gene Expression Omnibus database",
-        ),
-        SourceInfo(
-            id="cellxgene",
-            name="CELLxGENE Census",
-            enabled=settings.enable_cellxgene,
-            description="Chan Zuckerberg Initiative's CELLxGENE Census",
-        ),
-        SourceInfo(
-            id="scp",
-            name="Single Cell Portal",
-            enabled=settings.enable_scp,
-            description="Broad Institute's Single Cell Portal",
-        ),
-        SourceInfo(
-            id="hca",
-            name="Human Cell Atlas",
-            enabled=settings.enable_hca,
-            description="Human Cell Atlas Data Portal",
-        ),
-        SourceInfo(
-            id="arrayexpress",
-            name="ArrayExpress",
-            enabled=settings.enable_arrayexpress,
-            description="EMBL-EBI's ArrayExpress database",
-        ),
-        SourceInfo(
-            id="pubmed",
-            name="PubMed",
-            enabled=True,  # Always enabled for literature search
-            description="PubMed literature database via PaperQA2",
         ),
     ]
     return sources

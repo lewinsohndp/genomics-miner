@@ -99,10 +99,9 @@ async def test_search_agent():
         all_sources = agent._get_sources_to_query(None)
         print(f"   ✓ All enabled sources: {list(all_sources.keys())}")
         
-        filtered_sources = agent._get_sources_to_query(["geo", "pubmed"])
-        print(f"   ✓ Filtered sources (geo, pubmed): {list(filtered_sources.keys())}")
+        filtered_sources = agent._get_sources_to_query(["geo"])
+        print(f"   ✓ Filtered sources (geo): {list(filtered_sources.keys())}")
         assert "geo" in filtered_sources
-        assert "pubmed" in filtered_sources
     except Exception as e:
         print(f"   ✗ Source filtering failed: {e}")
         import traceback
@@ -124,8 +123,8 @@ async def test_search_agent():
         )
         
         dataset2 = DatasetMetadata(
-            dataset_id="GSE12345",  # Same ID
-            source="cellxgene",
+            dataset_id="GSE12345",  # Same ID (duplicate)
+            source="geo",
             title="Test Dataset",
             data_type="scRNA-seq",
             publication_pmid="12345678"  # Same PMID
@@ -157,7 +156,7 @@ async def test_search_agent():
             data_type="scRNA-seq",
             must_haves="lung, immune",
             research_question=None,
-            source_list=["pubmed"]  # Just test PubMed to avoid long waits
+            source_list=["geo"]
         )
         print(f"   ✓ Search completed: found {len(results)} datasets")
         if results:

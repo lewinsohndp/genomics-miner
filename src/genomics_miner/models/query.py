@@ -20,5 +20,5 @@ class SearchQuery(BaseModel):
     )
     sources: list[str] | None = Field(
         None,
-        description="Data sources to search (e.g., ['geo', 'cellxgene'])",
+        description="Data sources to search (MVP: ['geo'] only)",
     )

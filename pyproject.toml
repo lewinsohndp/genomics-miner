@@ -20,7 +20,6 @@ dependencies = [
     "litellm>=1.30.0",
     "paper-qa>=2026.1.0",
     "GEOparse>=2.0.0",
-    "cellxgene-census>=1.0.0",
     "biopython>=1.83",
     "httpx>=0.26.0",
     "pydantic>=2.5.0",

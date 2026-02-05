@@ -10,14 +10,7 @@ from genomics_miner.config import settings
 from genomics_miner.models.dataset import DatasetMetadata
 from genomics_miner.ontology.cell_ontology import CellOntology
 from genomics_miner.ontology.uberon import Uberon
-from genomics_miner.sources import (
-    ArrayExpressSource,
-    CELLxGENESource,
-    GEOSource,
-    HCASource,
-    PubMedSource,
-    SingleCellPortalSource,
-)
+from genomics_miner.sources import GEOSource
 
 logger = logging.getLogger(__name__)
 
@@ -34,20 +27,10 @@ class SearchAgent:
         self.cell_ontology = CellOntology()
         self.uberon = Uberon()
         
-        # Initialize enabled data sources
+        # Initialize enabled data sources (MVP: GEO only)
         self.sources: dict[str, Any] = {}
         if settings.enable_geo:
             self.sources["geo"] = GEOSource()
-        if settings.enable_cellxgene:
-            self.sources["cellxgene"] = CELLxGENESource()
-        if settings.enable_scp:
-            self.sources["scp"] = SingleCellPortalSource()
-        if settings.enable_hca:
-            self.sources["hca"] = HCASource()
-        if settings.enable_arrayexpress:
-            self.sources["arrayexpress"] = ArrayExpressSource()
-        # PubMed is always enabled as it's used for literature search
-        self.sources["pubmed"] = PubMedSource()
 
     async def search(
         self,

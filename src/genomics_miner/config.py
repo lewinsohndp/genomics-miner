@@ -21,16 +21,12 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     gemini_api_key: str = ""
 
-    # NCBI Configuration (required for PubMed/GEO)
+    # NCBI Configuration (required for GEO)
     ncbi_email: str = "your@email.com"
     ncbi_api_key: str = ""
 
-    # Data Source Toggles
+    # Data Source (MVP: GEO only)
     enable_geo: bool = True
-    enable_cellxgene: bool = True
-    enable_scp: bool = True
-    enable_hca: bool = True
-    enable_arrayexpress: bool = True
 
 
 # Global settings instance

@@ -156,63 +156,6 @@ class TestAccessibilityAgent:
             assert dataset.accessibility.is_available is False
             assert "Error" in dataset.accessibility.notes
 
-    def test_detect_actual_source_geo(self):
-        """Test detection of GEO source from dataset ID."""
-        agent = AccessibilityAgent()
-
-        assert agent._detect_actual_source("GSE12345") == "geo"
-        assert agent._detect_actual_source("GDS12345") == "geo"
-        assert agent._detect_actual_source("GSM12345") == "geo"
-        assert agent._detect_actual_source("GPL12345") == "geo"
-
-    def test_detect_actual_source_arrayexpress(self):
-        """Test detection of ArrayExpress source from dataset ID."""
-        agent = AccessibilityAgent()
-
-        assert agent._detect_actual_source("E-MTAB-12345") == "arrayexpress"
-        assert agent._detect_actual_source("E-GEOD-12345") == "arrayexpress"
-        assert agent._detect_actual_source("E-MEXP-12345") == "arrayexpress"
-
-    def test_detect_actual_source_unknown(self):
-        """Test detection returns None for unknown sources."""
-        agent = AccessibilityAgent()
-
-        assert agent._detect_actual_source("SRP12345") is None  # SRA not implemented
-        assert agent._detect_actual_source("unknown123") is None
-
-    @pytest.mark.asyncio
-    async def test_screen_pubmed_dataset_routes_to_actual_source(self):
-        """Test that PubMed-sourced datasets route to actual source."""
-        agent = AccessibilityAgent()
-
-        # Create PubMed-sourced dataset with GEO accession
-        dataset = DatasetMetadata(
-            dataset_id="GSE12345",
-            source="pubmed",
-            title="Test Dataset",
-            description="Test",
-            data_type="scRNA-seq",
-        )
-
-        # Mock GEO source check_accessibility
-        geo_source = agent._sources.get("geo")
-        if geo_source is None:
-            pytest.skip("GEO source not enabled")
-        
-        with patch.object(geo_source, "check_accessibility") as mock_geo_check:
-            mock_geo_check.return_value = AccessibilityInfo(
-                is_available=True,
-                formats=["h5ad"],
-                requires_auth=False,
-                notes="Available via GEO",
-            )
-
-            results = await agent.screen([dataset])
-
-            # Should route to GEO and check accessibility
-            assert len(results) == 1
-            mock_geo_check.assert_called_once_with("GSE12345")
-
     def test_needs_llm_interpretation_ambiguous_notes(self):
         """Test that ambiguous notes trigger LLM interpretation."""
         agent = AccessibilityAgent()

@@ -1,20 +1,12 @@
 """Accessibility screener agent for checking data availability."""
 
 import asyncio
-import re
 from typing import Any
 
 from genomics_miner.agents.llm_provider import LLMProvider
 from genomics_miner.config import settings
 from genomics_miner.models.dataset import AccessibilityInfo, DatasetMetadata
-from genomics_miner.sources import (
-    ArrayExpressSource,
-    CELLxGENESource,
-    GEOSource,
-    HCASource,
-    PubMedSource,
-    SingleCellPortalSource,
-)
+from genomics_miner.sources import GEOSource
 
 
 class AccessibilityAgent:
@@ -26,14 +18,9 @@ class AccessibilityAgent:
             provider=settings.screen_llm_provider,
             model=settings.screen_llm_model,
         )
-        # Create source instances for accessibility checking
+        # Create source instances for accessibility checking (MVP: GEO only)
         self._sources = {
             "geo": GEOSource() if settings.enable_geo else None,
-            "cellxgene": CELLxGENESource() if settings.enable_cellxgene else None,
-            "hca": HCASource() if settings.enable_hca else None,
-            "scp": SingleCellPortalSource() if settings.enable_scp else None,
-            "arrayexpress": ArrayExpressSource() if settings.enable_arrayexpress else None,
-            "pubmed": PubMedSource(),  # Always available for PubMed-sourced datasets
         }
 
     async def screen(self, datasets: list[DatasetMetadata]) -> list[DatasetMetadata]:
@@ -114,27 +101,6 @@ class AccessibilityAgent:
         """
         source_name = dataset.source.lower()
 
-        # Special handling for PubMed-sourced datasets
-        # They may reference GEO, SRA, or ArrayExpress datasets
-        if source_name == "pubmed":
-            actual_source = self._detect_actual_source(dataset.dataset_id)
-            if actual_source:
-                source_name = actual_source
-            else:
-                # Fall back to PubMed source if we can't detect
-                source = self._sources.get("pubmed")
-                if source:
-                    try:
-                        return await source.check_accessibility(dataset.dataset_id)
-                    except Exception as e:
-                        return AccessibilityInfo(
-                            is_available=False,
-                            formats=[],
-                            requires_auth=False,
-                            notes=f"Error checking accessibility: {str(e)}",
-                        )
-                return None
-
         # Map source names to source instances
         source = self._sources.get(source_name)
         if source is None:
@@ -151,31 +117,6 @@ class AccessibilityAgent:
                 requires_auth=False,
                 notes=f"Error checking accessibility: {str(e)}",
             )
-
-    def _detect_actual_source(self, dataset_id: str) -> str | None:
-        """
-        Detect the actual data source from a dataset ID.
-
-        Args:
-            dataset_id: Dataset identifier
-
-        Returns:
-            Source name (geo, arrayexpress, etc.) or None if unknown
-        """
-        # GEO accessions: GSE, GDS, GSM, GPL
-        if re.match(r"^(GSE|GDS|GSM|GPL)\d+$", dataset_id, re.IGNORECASE):
-            return "geo"
-
-        # ArrayExpress accessions: E-MTAB-, E-GEOD-, E-MEXP-
-        if re.match(r"^E-(MTAB|GEOD|MEXP)-\d+$", dataset_id, re.IGNORECASE):
-            return "arrayexpress"
-
-        # SRA accessions: SRP, SRR, SRS, SRX
-        # Note: SRA doesn't have a dedicated source connector yet
-        if re.match(r"^SR[PXRXS]\d+$", dataset_id, re.IGNORECASE):
-            return None  # SRA not yet implemented
-
-        return None
 
     def _needs_llm_interpretation(
         self, accessibility_info: AccessibilityInfo, dataset: DatasetMetadata
