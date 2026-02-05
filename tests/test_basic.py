@@ -7,7 +7,7 @@ from genomics_miner.config import Settings
 def test_settings_load():
     """Test that settings can be loaded."""
     settings = Settings()
-    assert settings.search_llm_provider in ["ollama", "openai", "anthropic"]
+    assert settings.search_llm_provider in ["ollama", "openai", "anthropic", "gemini"]
 
 
 def test_imports():

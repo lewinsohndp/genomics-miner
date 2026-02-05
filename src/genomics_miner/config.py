@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     # API Keys (optional, only needed for cloud providers)
     openai_api_key: str = ""
     anthropic_api_key: str = ""
+    gemini_api_key: str = ""
 
     # NCBI Configuration (required for PubMed/GEO)
     ncbi_email: str = "your@email.com"

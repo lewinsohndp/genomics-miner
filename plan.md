@@ -23,7 +23,7 @@ flowchart TB
     
     subgraph llm [LLM Providers]
         LocalLLM[Ollama - Local]
-        CloudLLM[OpenAI/Anthropic API]
+        CloudLLM[OpenAI/Anthropic/Gemini API]
     end
     
     subgraph sources [Data Sources]
@@ -60,7 +60,7 @@ flowchart TB
 - **Frontend**: Streamlit (fast iteration, good for research tools)
 - **LLM Integration**: LiteLLM (unified interface for local/cloud models)
 - **Local Models**: Ollama (llama3, mistral, etc.)
-- **Cloud Models**: OpenAI, Anthropic (via API keys)
+- **Cloud Models**: OpenAI, Anthropic, Google Gemini (via API keys)
 - **Literature Search**: PaperQA2 (FutureHouse)
 - **Database Clients**: GEOparse, cellxgene-census, Biopython (Entrez), httpx (for HCA/SCP/ArrayExpress APIs)
 
@@ -129,9 +129,9 @@ class LLMProvider:
 
 Configuration allows per-step model selection:
 
-- `SEARCH_LLM_PROVIDER`: ollama | openai | anthropic
-- `SCREEN_LLM_PROVIDER`: ollama | openai | anthropic  
-- `RANK_LLM_PROVIDER`: ollama | openai | anthropic
+- `SEARCH_LLM_PROVIDER`: ollama | openai | anthropic | gemini
+- `SCREEN_LLM_PROVIDER`: ollama | openai | anthropic | gemini
+- `RANK_LLM_PROVIDER`: ollama | openai | anthropic | gemini
 
 ### 2. Data Source Connectors
 
@@ -239,7 +239,7 @@ local = ["ollama>=0.1.0"]
 ## Configuration (.env.example)
 
 ```
-# LLM Providers (ollama, openai, anthropic)
+# LLM Providers (ollama, openai, anthropic, gemini)
 SEARCH_LLM_PROVIDER=ollama
 SEARCH_LLM_MODEL=llama3
 SCREEN_LLM_PROVIDER=ollama
@@ -250,6 +250,7 @@ RANK_LLM_MODEL=gpt-4o-mini
 # API Keys (only needed if using cloud providers)
 OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
+GEMINI_API_KEY=
 
 # NCBI (required for PubMed/GEO)
 NCBI_EMAIL=your@email.com
@@ -300,7 +301,7 @@ ENABLE_ARRAYEXPRESS=true
 
 2. **LLM Provider Abstraction** ✅
    - **Tests**: 7/7 passing
-   - Supports Ollama, OpenAI, and Anthropic
+   - Supports Ollama, OpenAI, Anthropic, and Gemini
    - Sync and async interfaces working
    - Model name formatting correct
 
@@ -383,7 +384,7 @@ ENABLE_ARRAYEXPRESS=true
 All components are functional:
 - ✅ All 6 data sources integrated and tested
 - ✅ Three-stage agent pipeline (Search → Accessibility → Relevance) working
-- ✅ LLM provider abstraction supporting local (Ollama) and cloud (OpenAI/Anthropic) models
+- ✅ LLM provider abstraction supporting local (Ollama) and cloud (OpenAI/Anthropic/Gemini) models
 - ✅ Ontology utilities (Cell Ontology, UBERON) for tissue/cell type mapping
 - ✅ FastAPI backend with 7 endpoints
 - ✅ Streamlit web interface with full functionality

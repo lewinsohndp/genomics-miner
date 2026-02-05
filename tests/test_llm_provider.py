@@ -31,6 +31,14 @@ def test_llm_provider_initialization_anthropic():
     assert provider.api_key == "test-key"
 
 
+def test_llm_provider_initialization_gemini():
+    """Test LLMProvider initialization with Gemini."""
+    provider = LLMProvider(provider="gemini", model="gemini-pro", api_key="test-key")
+    assert provider.provider == "gemini"
+    assert provider.model == "gemini/gemini-pro"
+    assert provider.api_key == "test-key"
+
+
 def test_llm_provider_model_formatting():
     """Test that model names are formatted correctly for different providers."""
     # Ollama doesn't need prefix
@@ -45,12 +53,17 @@ def test_llm_provider_model_formatting():
     anthropic_provider = LLMProvider(provider="anthropic", model="claude-3-opus", api_key="test")
     assert anthropic_provider.model == "anthropic/claude-3-opus"
 
+    # Gemini needs prefix
+    gemini_provider = LLMProvider(provider="gemini", model="gemini-pro", api_key="test")
+    assert gemini_provider.model == "gemini/gemini-pro"
+
 
 def test_llm_provider_api_key_setup():
     """Test that API keys are set up correctly in environment."""
     # Save original values
     original_openai_key = os.environ.get("OPENAI_API_KEY")
     original_anthropic_key = os.environ.get("ANTHROPIC_API_KEY")
+    original_gemini_key = os.environ.get("GEMINI_API_KEY")
 
     try:
         # Test OpenAI key setup
@@ -64,6 +77,12 @@ def test_llm_provider_api_key_setup():
             del os.environ["ANTHROPIC_API_KEY"]
         provider = LLMProvider(provider="anthropic", model="claude-3-haiku", api_key="test-anthropic-key")
         assert os.environ.get("ANTHROPIC_API_KEY") == "test-anthropic-key"
+
+        # Test Gemini key setup
+        if "GEMINI_API_KEY" in os.environ:
+            del os.environ["GEMINI_API_KEY"]
+        provider = LLMProvider(provider="gemini", model="gemini-pro", api_key="test-gemini-key")
+        assert os.environ.get("GEMINI_API_KEY") == "test-gemini-key"
     finally:
         # Restore original values
         if original_openai_key:
@@ -75,6 +94,11 @@ def test_llm_provider_api_key_setup():
             os.environ["ANTHROPIC_API_KEY"] = original_anthropic_key
         elif "ANTHROPIC_API_KEY" in os.environ:
             del os.environ["ANTHROPIC_API_KEY"]
+
+        if original_gemini_key:
+            os.environ["GEMINI_API_KEY"] = original_gemini_key
+        elif "GEMINI_API_KEY" in os.environ:
+            del os.environ["GEMINI_API_KEY"]
 
 
 @pytest.mark.asyncio
