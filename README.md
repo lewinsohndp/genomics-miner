@@ -6,16 +6,16 @@ LLM-powered discovery and ranking of single-cell genomics datasets from multiple
 
 Genomics Dataset Miner uses a three-stage LLM agent pipeline to help researchers discover relevant genomics datasets:
 
-1. **Search Agent**: Queries multiple data sources (GEO, CELLxGENE, HCA, Single Cell Portal, ArrayExpress) with tissue/cell type filtering
+1. **Search Agent**: Queries data sources with tissue/cell type filtering (MVP: GEO only)
 2. **Accessibility Screener**: Filters datasets based on data availability and format compatibility
 3. **Relevance Ranker**: Ranks datasets using literature-informed analysis with PaperQA2
 
 ## Features
 
-- 🔍 Multi-source dataset search across major genomics repositories
+- 🔍 Dataset search (MVP: GEO)
 - 🧠 LLM-powered query interpretation with ontology mapping (Cell Ontology, UBERON)
 - 📊 Literature-informed relevance ranking using PaperQA2
-- 🏠 Support for local models (Ollama) or cloud APIs (OpenAI, Anthropic)
+- 🏠 Support for local models (Ollama) or cloud APIs (OpenAI, Anthropic, Gemini)
 - 🌐 Web interface built with Streamlit
 - ⚡ FastAPI backend for programmatic access
 
@@ -58,31 +58,35 @@ cp .env.example .env
 ```
 
 Edit `.env` and configure:
-- LLM providers (ollama, openai, anthropic)
-- API keys (if using cloud providers)
-- NCBI email and API key (required for PubMed/GEO access)
-- Data source toggles
+- LLM providers (e.g. `ollama`, `openai`, `anthropic`, `gemini`)
+- API keys for any cloud providers you use
+- NCBI email and API key (required for GEO)
+- Data source toggle (`ENABLE_GEO`)
 
 ### Configuration
 
-The `.env` file controls which LLM providers to use for each stage:
+Example `.env` (see `.env.example`):
 
 ```bash
-# Use local models for search and screening, cloud for ranking
-SEARCH_LLM_PROVIDER=ollama
-SEARCH_LLM_MODEL=llama3
-SCREEN_LLM_PROVIDER=ollama
-SCREEN_LLM_MODEL=llama3
-RANK_LLM_PROVIDER=openai
-RANK_LLM_MODEL=gpt-4o-mini
+# LLM Providers (ollama, openai, anthropic, gemini)
+SEARCH_LLM_PROVIDER=gemini
+SEARCH_LLM_MODEL=gemma-3-27b-it
+SCREEN_LLM_PROVIDER=gemini
+SCREEN_LLM_MODEL=gemma-3-27b-it
+RANK_LLM_PROVIDER=gemini
+RANK_LLM_MODEL=gemma-3-27b-it
 
-# Cloud API keys (only needed if using cloud providers)
-OPENAI_API_KEY=your_key_here
-ANTHROPIC_API_KEY=your_key_here
+# API Keys (only needed if using cloud providers)
+OPENAI_API_KEY=
+ANTHROPIC_API_KEY=
+GEMINI_API_KEY=
 
-# NCBI credentials (required for PubMed/GEO)
+# NCBI (required for GEO)
 NCBI_EMAIL=your@email.com
-NCBI_API_KEY=your_ncbi_key
+NCBI_API_KEY=
+
+# Data source (MVP: GEO only)
+ENABLE_GEO=true
 ```
 
 ## Usage
@@ -98,7 +102,7 @@ Open your browser to `http://localhost:8501` and:
 1. Select data type (scRNA-seq, ATAC-seq, etc.)
 2. Optionally filter by tissue/organ and cell type
 3. Enter your research question
-4. Select which data sources to search
+4. Run search (MVP: GEO)
 5. View ranked results with relevance scores and rationale
 
 ### API Server (FastAPI)
@@ -125,7 +129,7 @@ query = {
     "tissue": "lung",
     "cell_type": "macrophages",
     "research_question": "What drives macrophage polarization in lung inflammation?",
-    "sources": ["geo", "cellxgene", "hca"]
+    "sources": ["geo"]
 }
 
 response = httpx.post("http://localhost:8000/api/v1/search", json=query)
@@ -147,13 +151,9 @@ genomics-miner/
 ├── src/genomics_miner/
 │   ├── config.py               # Settings and configuration
 │   ├── main.py                 # FastAPI application
-│   ├── sources/                # Data source connectors
+│   ├── sources/                # Data source connectors (MVP: GEO only)
 │   │   ├── base.py             # Abstract base class
-│   │   ├── geo.py              # GEO connector
-│   │   ├── cellxgene.py        # CELLxGENE Census connector
-│   │   ├── single_cell_portal.py
-│   │   ├── hca.py              # Human Cell Atlas connector
-│   │   └── arrayexpress.py
+│   │   └── geo.py              # GEO connector
 │   ├── agents/                 # LLM agents
 │   │   ├── llm_provider.py     # LiteLLM wrapper
 │   │   ├── search_agent.py     # Multi-source search orchestrator
@@ -212,12 +212,8 @@ The architecture supports flexible LLM provider selection per stage:
 ## Data Sources
 
 Currently supported:
-- ✅ GEO (Gene Expression Omnibus)
-- ✅ CELLxGENE Census
-- ✅ Single Cell Portal
-- ✅ Human Cell Atlas
-- ✅ ArrayExpress
-- ✅ PubMed (via PaperQA2)
+- ✅ **GEO** (Gene Expression Omnibus) — dataset search
+- ✅ **PubMed** (via PaperQA2) — literature-informed relevance ranking
 
 ## License
 
@@ -231,6 +227,4 @@ Contributions welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, 
 
 - [PaperQA2](https://github.com/Future-House/paper-qa) by FutureHouse for literature search
 - [LiteLLM](https://github.com/BerriAI/litellm) for unified LLM interface
-- [CELLxGENE](https://chanzuckerberg.github.io/cellxgene-census/) for Census API
 - [GEOparse](https://github.com/guma44/GEOparse) for GEO data access
-- [Human Cell Atlas](https://data.humancellatlas.org/) for HCA Data Portal API
