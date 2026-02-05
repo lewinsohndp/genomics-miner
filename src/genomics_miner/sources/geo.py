@@ -26,52 +26,67 @@ class GEOSource(DataSource):
         self.last_search_query: str | None = None
 
     async def search(
-        self, data_type: str, keywords: list[str], tissue: str | None = None, cell_type: str | None = None
+        self,
+        data_type: str,
+        keywords: list[str],
+        tissue: str | None = None,
+        cell_type: str | None = None,
+        custom_query: str | None = None,
     ) -> list[DatasetMetadata]:
         """Search GEO for datasets.
         
         Uses NCBI Entrez API to search GEO DataSets (gds) database.
-        Combines all search terms with OR within categories and AND between categories
-        for more flexible matching.
+        
+        Args:
+            data_type: Type of genomics data
+            keywords: Search keywords
+            tissue: Optional tissue filter
+            cell_type: Optional cell type filter
+            custom_query: Optional LLM-generated custom query. If provided, this is used
+                         directly instead of building a query from the other parameters.
         """
-        # Build search query - use OR within categories for flexibility
-        query_parts = []
-        
-        # Add data type - use OR for common variations
-        if data_type:
-            data_type_lower = data_type.lower()
-            if "scrna" in data_type_lower or "rna-seq" in data_type_lower:
-                query_parts.append('("single cell"[All Fields] OR "scRNA-seq"[All Fields] OR "single-cell RNA"[All Fields] OR "10x Genomics"[All Fields])')
-            elif "atac" in data_type_lower:
-                query_parts.append('("ATAC-seq"[All Fields] OR "scATAC"[All Fields] OR "chromatin accessibility"[All Fields])')
-            else:
-                query_parts.append(f'"{data_type}"[All Fields]')
-        
-        # Combine keywords and cell_type and tissue into one OR group for flexibility
-        search_terms = []
-        if keywords:
-            search_terms.extend(keywords)
-        if cell_type:
-            search_terms.append(cell_type)
-            # Add cell type without "cell/cells" suffix
-            ct_lower = cell_type.lower()
-            if ct_lower.endswith(" cells"):
-                search_terms.append(cell_type[:-6])
-            elif ct_lower.endswith(" cell"):
-                search_terms.append(cell_type[:-5])
-        if tissue:
-            search_terms.append(tissue)
-        
-        if search_terms:
-            # Use OR for more flexible matching
-            term_queries = [f'"{term}"[All Fields]' for term in search_terms]
-            query_parts.append(f'({" OR ".join(term_queries)})')
-        
-        query = " AND ".join(query_parts) if query_parts else "single cell[All Fields]"
+        # Use custom query if provided (from LLM), otherwise build programmatically
+        if custom_query:
+            query = custom_query
+        else:
+            # Fallback: Build search query programmatically
+            query_parts = []
+            
+            # Add data type - use OR for common variations
+            if data_type:
+                data_type_lower = data_type.lower()
+                if "scrna" in data_type_lower or "rna-seq" in data_type_lower:
+                    query_parts.append('("single cell"[All Fields] OR "scRNA-seq"[All Fields] OR "single-cell RNA"[All Fields] OR "10x Genomics"[All Fields])')
+                elif "atac" in data_type_lower:
+                    query_parts.append('("ATAC-seq"[All Fields] OR "scATAC"[All Fields] OR "chromatin accessibility"[All Fields])')
+                else:
+                    query_parts.append(f'"{data_type}"[All Fields]')
+            
+            # Combine keywords and cell_type and tissue into one OR group for flexibility
+            search_terms = []
+            if keywords:
+                search_terms.extend(keywords)
+            if cell_type:
+                search_terms.append(cell_type)
+                # Add cell type without "cell/cells" suffix
+                ct_lower = cell_type.lower()
+                if ct_lower.endswith(" cells"):
+                    search_terms.append(cell_type[:-6])
+                elif ct_lower.endswith(" cell"):
+                    search_terms.append(cell_type[:-5])
+            if tissue:
+                search_terms.append(tissue)
+            
+            if search_terms:
+                # Use OR for more flexible matching
+                term_queries = [f'"{term}"[All Fields]' for term in search_terms]
+                query_parts.append(f'({" OR ".join(term_queries)})')
+            
+            query = " AND ".join(query_parts) if query_parts else "single cell[All Fields]"
         
         # Store the query for debugging/display purposes
         self.last_search_query = query
-        logger.debug(f"GEO search query: {query}")
+        logger.info(f"GEO search query: {query}")
         
         # Search GEO DataSets database
         loop = asyncio.get_event_loop()
@@ -88,18 +103,28 @@ class GEOSource(DataSource):
             logger.debug(f"GEO search found {len(ids)} dataset IDs")
             
             if not ids:
-                # Try a broader search without the data type filter
-                if query_parts and len(query_parts) > 1:
-                    logger.debug("Trying broader GEO search")
-                    broader_query = query_parts[-1]  # Just use the terms, not data type
-                    handle = await loop.run_in_executor(
-                        None,
-                        lambda: Entrez.esearch(db="gds", term=broader_query, retmax=100, retmode="xml")
-                    )
-                    record = await loop.run_in_executor(None, Entrez.read, handle)
-                    handle.close()
-                    ids = record.get("IdList", [])
-                    logger.debug(f"Broader GEO search found {len(ids)} dataset IDs")
+                # For programmatic queries (not custom), try a broader search without the data type filter
+                if not custom_query:
+                    # Re-build query_parts for broader search
+                    broader_terms = []
+                    if keywords:
+                        broader_terms.extend(keywords)
+                    if cell_type:
+                        broader_terms.append(cell_type)
+                    if tissue:
+                        broader_terms.append(tissue)
+                    
+                    if broader_terms:
+                        logger.debug("Trying broader GEO search")
+                        broader_query = " OR ".join([f'"{term}"[All Fields]' for term in broader_terms])
+                        handle = await loop.run_in_executor(
+                            None,
+                            lambda: Entrez.esearch(db="gds", term=broader_query, retmax=100, retmode="xml")
+                        )
+                        record = await loop.run_in_executor(None, Entrez.read, handle)
+                        handle.close()
+                        ids = record.get("IdList", [])
+                        logger.debug(f"Broader GEO search found {len(ids)} dataset IDs")
                 
                 if not ids:
                     return []

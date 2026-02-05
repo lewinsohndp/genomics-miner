@@ -101,6 +101,7 @@ class SearchAgent:
                 keywords=extracted_info.get("keywords", keywords),
                 tissue=mapped_tissue,
                 cell_type=mapped_cell_type,
+                research_question=research_question,
             )
             search_tasks.append(task)
         
@@ -379,6 +380,129 @@ class SearchAgent:
             # Use all enabled sources
             return self.sources
 
+    async def _generate_geo_query(
+        self,
+        data_type: str,
+        tissue: str | None,
+        cell_type: str | None,
+        keywords: list[str],
+        research_question: str | None,
+    ) -> str:
+        """
+        Use LLM to generate an optimized GEO search query.
+        
+        Args:
+            data_type: Data type specification
+            tissue: Tissue/organ specification
+            cell_type: Cell type specification
+            keywords: Search keywords
+            research_question: Research question for context
+            
+        Returns:
+            Optimized GEO search query string
+        """
+        prompt_parts = [
+            "Generate an optimized search query for NCBI GEO (Gene Expression Omnibus) database.",
+        ]
+        
+        # Put research question first and prominently if provided - it's the primary context
+        if research_question:
+            prompt_parts.extend([
+                "",
+                f"RESEARCH QUESTION: {research_question}",
+                "",
+                "The research question above is the PRIMARY context. Extract ALL relevant concepts from it,",
+                "including expanding any abbreviations or acronyms to their full forms.",
+            ])
+        
+        prompt_parts.extend([
+            "",
+            "Additional search parameters:",
+            f"- Data type: {data_type or 'not specified'}",
+            f"- Tissue/organ: {tissue or 'not specified'}",
+            f"- Cell type: {cell_type or 'not specified'}",
+            f"- Keywords: {', '.join(keywords) if keywords else 'none'}",
+            "",
+            "Guidelines for GEO queries:",
+            "- CRITICAL: Extract ALL concepts from the research question, including:",
+            "  * Diseases, conditions, or pathogens (expand abbreviations: TB→tuberculosis, HIV→human immunodeficiency virus, etc.)",
+            "  * Biological processes or responses being studied",
+            "  * Cell types, tissues, or organs mentioned",
+            "- Use [All Fields] for general text search terms",
+            "- Use OR to combine synonyms and related terms (e.g., 'T cells' OR 'T lymphocytes')",
+            "- Use AND to combine different concepts",
+            "- Include common synonyms and variations",
+            "- For diseases: include the pathogen name, disease name, and common abbreviations",
+            "  (e.g., for TB: 'tuberculosis' OR 'Mycobacterium tuberculosis' OR 'TB' OR 'Mtb')",
+            "- For cell types, include both singular and plural forms",
+            "- Do NOT use field-specific filters like [Organism] or [Title] - use [All Fields] for everything",
+            "",
+            "Return ONLY the search query string, nothing else. Do not include explanations.",
+            "",
+            "Example - Research question: 'How do T cells respond to TB?'",
+            'Output: ("single cell"[All Fields] OR "scRNA-seq"[All Fields]) AND ("T cells"[All Fields] OR "T lymphocytes"[All Fields] OR "CD3+"[All Fields]) AND ("tuberculosis"[All Fields] OR "Mycobacterium tuberculosis"[All Fields] OR "TB"[All Fields] OR "Mtb"[All Fields])',
+        ])
+        
+        prompt = "\n".join(prompt_parts)
+        
+        try:
+            messages = [
+                {"role": "system", "content": "You are an expert at constructing database search queries for genomics research. Generate precise, effective GEO search queries."},
+                {"role": "user", "content": prompt},
+            ]
+            
+            response = await self.llm.acomplete(messages, temperature=0.1)
+            query = response.strip()
+            
+            # Clean up any markdown formatting the LLM might add
+            if query.startswith("```"):
+                query = query.split("\n", 1)[1] if "\n" in query else query[3:]
+            if query.endswith("```"):
+                query = query[:-3]
+            query = query.strip()
+            
+            # Remove any quotes wrapping the entire query
+            if query.startswith('"') and query.endswith('"'):
+                query = query[1:-1]
+            if query.startswith("'") and query.endswith("'"):
+                query = query[1:-1]
+            
+            logger.info(f"LLM-generated GEO query: {query}")
+            return query
+            
+        except Exception as e:
+            logger.warning(f"Failed to generate GEO query with LLM: {e}. Using fallback.")
+            # Fallback to a simple query construction
+            return self._build_fallback_geo_query(data_type, tissue, cell_type, keywords)
+    
+    def _build_fallback_geo_query(
+        self,
+        data_type: str,
+        tissue: str | None,
+        cell_type: str | None,
+        keywords: list[str],
+    ) -> str:
+        """Build a simple fallback GEO query when LLM is unavailable."""
+        query_parts = []
+        
+        if data_type:
+            query_parts.append(f'"{data_type}"[All Fields]')
+        
+        if tissue:
+            query_parts.append(f'"{tissue}"[All Fields]')
+        
+        if cell_type:
+            query_parts.append(f'"{cell_type}"[All Fields]')
+        
+        if keywords:
+            keyword_terms = [f'"{kw}"[All Fields]' for kw in keywords]
+            if len(keyword_terms) > 1:
+                query_parts.append(f'({" OR ".join(keyword_terms)})')
+            else:
+                query_parts.extend(keyword_terms)
+        
+        return " AND ".join(query_parts) if query_parts else "single cell[All Fields]"
+
     async def _search_source(
         self,
         source: Any,
@@ -387,6 +511,7 @@ class SearchAgent:
         keywords: list[str],
         tissue: str | None,
         cell_type: str | None,
+        research_question: str | None = None,
     ) -> list[DatasetMetadata]:
         """
         Search a single data source.
@@ -398,12 +523,33 @@ class SearchAgent:
             keywords: Search keywords
             tissue: Tissue filter
             cell_type: Cell type filter
+            research_question: Original research question for context
             
         Returns:
             List of datasets from this source
         """
         try:
-            # Expand keywords with cell type and tissue variations for broader matching
+            # For GEO, use LLM to generate an optimized query
+            if source_name == "geo":
+                custom_query = await self._generate_geo_query(
+                    data_type=data_type,
+                    tissue=tissue,
+                    cell_type=cell_type,
+                    keywords=keywords,
+                    research_question=research_question,
+                )
+                logger.debug(f"Searching GEO with LLM-generated query: {custom_query}")
+                results = await source.search(
+                    data_type=data_type,
+                    keywords=keywords,
+                    tissue=tissue,
+                    cell_type=cell_type,
+                    custom_query=custom_query,
+                )
+                logger.info(f"Found {len(results)} datasets from {source_name}")
+                return results
+            
+            # For other sources, expand keywords with cell type and tissue variations
             expanded_keywords = list(keywords) if keywords else []
             
             # Add cell type variations to keywords for better text search coverage

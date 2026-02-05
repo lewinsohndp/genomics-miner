@@ -168,6 +168,7 @@ async def search_datasets(query: SearchQuery) -> SearchResponse:
             tissue=query.tissue,
             cell_type=query.cell_type,
             keywords=query.keywords or [],
+            research_question=query.research_question,
             source_list=query.sources,
         )
 
@@ -360,6 +361,21 @@ async def search_datasets_stream(query: SearchQuery):
             # Track search queries for each source
             source_search_queries = {}
             
+            # Generate LLM query for GEO if it's in the sources
+            geo_custom_query = None
+            if "geo" in sources_to_query:
+                try:
+                    geo_custom_query = await search_agent._generate_geo_query(
+                        data_type=query.data_type,
+                        tissue=query.tissue,
+                        cell_type=query.cell_type,
+                        keywords=query.keywords or [],
+                        research_question=query.research_question,
+                    )
+                    logger.info(f"LLM-generated GEO query: {geo_custom_query}")
+                except Exception as e:
+                    logger.warning(f"Failed to generate LLM GEO query: {e}")
+            
             # Search each source and report progress
             for i, source_name in enumerate(source_names):
                 yield send_event("progress", {
@@ -378,12 +394,22 @@ async def search_datasets_stream(query: SearchQuery):
                     if query.tissue:
                         keywords.append(query.tissue)
                     
-                    results = await source.search(
-                        data_type=query.data_type,
-                        keywords=keywords,
-                        tissue=query.tissue,
-                        cell_type=query.cell_type,
-                    )
+                    # For GEO, use the LLM-generated custom query
+                    if source_name == "geo" and geo_custom_query:
+                        results = await source.search(
+                            data_type=query.data_type,
+                            keywords=keywords,
+                            tissue=query.tissue,
+                            cell_type=query.cell_type,
+                            custom_query=geo_custom_query,
+                        )
+                    else:
+                        results = await source.search(
+                            data_type=query.data_type,
+                            keywords=keywords,
+                            tissue=query.tissue,
+                            cell_type=query.cell_type,
+                        )
                     all_datasets.extend(results)
                     
                     # Capture search query if available (currently only GEO)
