@@ -8,8 +8,6 @@ from typing import Any
 from genomics_miner.agents.llm_provider import LLMProvider
 from genomics_miner.config import settings
 from genomics_miner.models.dataset import DatasetMetadata
-from genomics_miner.ontology.cell_ontology import CellOntology
-from genomics_miner.ontology.uberon import Uberon
 from genomics_miner.sources import GEOSource
 
 logger = logging.getLogger(__name__)
@@ -19,14 +17,11 @@ class SearchAgent:
     """Orchestrates multi-source search for genomics datasets."""
 
     def __init__(self):
-        """Initialize search agent with configured LLM and ontology utilities."""
+        """Initialize search agent with configured LLM and data sources."""
         self.llm = LLMProvider(
             provider=settings.search_llm_provider,
             model=settings.search_llm_model,
         )
-        self.cell_ontology = CellOntology()
-        self.uberon = Uberon()
-        
         # Initialize enabled data sources (MVP: GEO only)
         self.sources: dict[str, Any] = {}
         if settings.enable_geo:
@@ -66,9 +61,9 @@ class SearchAgent:
             research_question=research_question,
         )
         
-        # Map tissue and cell type to ontology terms if needed
-        mapped_tissue = await self._map_tissue_to_ontology(extracted_info.get("tissue"))
-        mapped_cell_type = await self._map_cell_type_to_ontology(extracted_info.get("cell_type"))
+        # Use tissue and cell type as-is (no ontology mapping)
+        mapped_tissue = extracted_info.get("tissue")
+        mapped_cell_type = extracted_info.get("cell_type")
         
         # Determine which sources to query
         sources_to_query = self._get_sources_to_query(source_list)
@@ -315,55 +310,6 @@ class SearchAgent:
                 "keywords": keywords,
             }
 
-    async def _map_tissue_to_ontology(self, tissue: str | None) -> str | None:
-        """
-        Map tissue name to canonical form, keeping the original for search flexibility.
-        
-        Args:
-            tissue: Tissue name (free text or UBERON term)
-            
-        Returns:
-            Original tissue string (sources handle text-based searching).
-            Ontology lookup is used internally for synonym expansion.
-        """
-        if not tissue:
-            return None
-        
-        # Check if it's already a UBERON term ID - try to get the name
-        if tissue.upper().startswith("UBERON:"):
-            term = self.uberon.get_term(tissue)
-            if term:
-                return term.get("name", tissue)
-            return tissue
-        
-        # Return the original term - let sources do text-based searching
-        # The user's input is usually more natural (e.g., "lung" works better than 
-        # the formal ontology term)
-        return tissue
-
-    async def _map_cell_type_to_ontology(self, cell_type: str | None) -> str | None:
-        """
-        Map cell type name to canonical form, keeping the original for search flexibility.
-        
-        Args:
-            cell_type: Cell type name (free text or Cell Ontology term)
-            
-        Returns:
-            Original cell type string (sources handle text-based searching).
-        """
-        if not cell_type:
-            return None
-        
-        # Check if it's already a Cell Ontology term ID - try to get the name
-        if cell_type.upper().startswith("CL:"):
-            term = self.cell_ontology.get_term(cell_type)
-            if term:
-                return term.get("name", cell_type)
-            return cell_type
-        
-        # Return the original term - let sources do text-based searching
-        return cell_type
-    
     def _expand_search_term(self, term: str) -> list[str]:
         """
         Expand a search term to include common variations.

@@ -17,33 +17,10 @@ from genomics_miner.api.progress import ProgressTracker, cleanup_progress, get_p
 from genomics_miner.config import settings
 from genomics_miner.models.query import SearchQuery
 from genomics_miner.models.result import RankedResult
-from genomics_miner.ontology.cell_ontology import CellOntology
-from genomics_miner.ontology.uberon import Uberon
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-# Initialize ontology instances (lazy-loaded on first use)
-_cell_ontology: Optional[CellOntology] = None
-_uberon: Optional[Uberon] = None
-
-
-def get_cell_ontology() -> CellOntology:
-    """Get or create Cell Ontology instance."""
-    global _cell_ontology
-    if _cell_ontology is None:
-        _cell_ontology = CellOntology()
-    return _cell_ontology
-
-
-def get_uberon() -> Uberon:
-    """Get or create UBERON instance."""
-    global _uberon
-    if _uberon is None:
-        _uberon = Uberon()
-    return _uberon
-
 
 # Response models
 class SourceInfo(BaseModel):
@@ -53,14 +30,6 @@ class SourceInfo(BaseModel):
     name: str
     enabled: bool
     description: str
-
-
-class OntologyTerm(BaseModel):
-    """Ontology term information."""
-
-    id: str
-    name: str
-    definition: str
 
 
 class SearchResponse(BaseModel):
@@ -599,134 +568,6 @@ async def list_sources() -> list[SourceInfo]:
         ),
     ]
     return sources
-
-
-@router.get("/ontology/cell-types", response_model=list[OntologyTerm])
-async def search_cell_types(
-    query: str = Query(..., description="Search query for cell type terms"),
-    limit: int = Query(10, ge=1, le=50, description="Maximum number of results"),
-) -> list[OntologyTerm]:
-    """
-    Search Cell Ontology terms for autocomplete.
-
-    Searches cell type names, synonyms, and definitions.
-
-    Args:
-        query: Search query (case-insensitive)
-        limit: Maximum number of results (1-50)
-
-    Returns:
-        List of matching Cell Ontology terms
-    """
-    try:
-        cell_ontology = get_cell_ontology()
-        terms = cell_ontology.search_terms(query, limit=limit)
-        return [
-            OntologyTerm(id=term["id"], name=term["name"], definition=term["definition"])
-            for term in terms
-        ]
-    except Exception as e:
-        logger.exception(f"Cell ontology search failed: {e}")
-        raise HTTPException(
-            status_code=500, detail=f"Cell ontology search failed: {str(e)}"
-        )
-
-
-@router.get("/ontology/cell-types/{term_id}", response_model=OntologyTerm)
-async def get_cell_type(term_id: str) -> OntologyTerm:
-    """
-    Get Cell Ontology term by ID.
-
-    Args:
-        term_id: Cell Ontology term ID (e.g., "CL:0000236" or "0000236")
-
-    Returns:
-        Cell Ontology term information
-
-    Raises:
-        HTTPException: If term not found
-    """
-    try:
-        cell_ontology = get_cell_ontology()
-        term = cell_ontology.get_term(term_id)
-        if term is None:
-            raise HTTPException(
-                status_code=404, detail=f"Cell type term '{term_id}' not found"
-            )
-        return OntologyTerm(
-            id=term["id"], name=term["name"], definition=term["definition"]
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.exception(f"Failed to get cell type term: {e}")
-        raise HTTPException(
-            status_code=500, detail=f"Failed to get cell type term: {str(e)}"
-        )
-
-
-@router.get("/ontology/tissues", response_model=list[OntologyTerm])
-async def search_tissues(
-    query: str = Query(..., description="Search query for tissue/organ terms"),
-    limit: int = Query(10, ge=1, le=50, description="Maximum number of results"),
-) -> list[OntologyTerm]:
-    """
-    Search UBERON tissue/organ terms for autocomplete.
-
-    Searches tissue names, synonyms, and definitions.
-
-    Args:
-        query: Search query (case-insensitive)
-        limit: Maximum number of results (1-50)
-
-    Returns:
-        List of matching UBERON terms
-    """
-    try:
-        uberon = get_uberon()
-        terms = uberon.search_terms(query, limit=limit)
-        return [
-            OntologyTerm(id=term["id"], name=term["name"], definition=term["definition"])
-            for term in terms
-        ]
-    except Exception as e:
-        logger.exception(f"UBERON search failed: {e}")
-        raise HTTPException(
-            status_code=500, detail=f"UBERON search failed: {str(e)}"
-        )
-
-
-@router.get("/ontology/tissues/{term_id}", response_model=OntologyTerm)
-async def get_tissue(term_id: str) -> OntologyTerm:
-    """
-    Get UBERON tissue/organ term by ID.
-
-    Args:
-        term_id: UBERON term ID (e.g., "UBERON:0002048" or "0002048")
-
-    Returns:
-        UBERON term information
-
-    Raises:
-        HTTPException: If term not found
-    """
-    try:
-        uberon = get_uberon()
-        term = uberon.get_term(term_id)
-        if term is None:
-            raise HTTPException(
-                status_code=404, detail=f"Tissue term '{term_id}' not found"
-            )
-        return OntologyTerm(
-            id=term["id"], name=term["name"], definition=term["definition"]
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.exception(f"Failed to get tissue term: {e}")
-        raise HTTPException(
-            status_code=500, detail=f"Failed to get tissue term: {str(e)}"
-        )
 
 
 @router.get("/health")

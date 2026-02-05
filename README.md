@@ -162,9 +162,7 @@ genomics-miner/
 │   │   ├── search_agent.py     # Multi-source search orchestrator
 │   │   ├── accessibility_agent.py  # Data availability screener
 │   │   └── relevance_agent.py      # Literature-informed ranker
-│   ├── ontology/               # Biological ontology utilities
-│   │   ├── cell_ontology.py    # Cell Ontology (CL) lookup
-│   │   └── uberon.py           # UBERON tissue/organ lookup
+│   ├── ontology/               # Placeholder (ontology utilities removed)
 │   ├── models/                 # Pydantic schemas
 │   │   ├── query.py            # Input query models
 │   │   ├── dataset.py          # Dataset metadata

@@ -78,10 +78,8 @@ genomics-miner/
 │       │   ├── search_agent.py    # Orchestrates multi-source search
 │       │   ├── accessibility_agent.py  # Screens for data availability
 │       │   └── relevance_agent.py      # Ranks by research question
-│       ├── ontology/              # Biological ontology utilities
-│       │   ├── __init__.py
-│       │   ├── cell_ontology.py   # Cell Ontology (CL) term lookup
-│       │   └── uberon.py          # UBERON tissue/organ term lookup
+│       ├── ontology/              # Placeholder (ontology utilities removed)
+│       │   └── __init__.py
 │       ├── models/                # Pydantic schemas
 │       │   ├── __init__.py
 │       │   ├── query.py           # Input query (data_type, must_haves, research_question)
@@ -147,7 +145,7 @@ class DataSource(ABC):
   - Data type keywords (scRNA-seq, ATAC, multiome, etc.)
   - Tissue/organ specificity (e.g., "lung", "brain", "tumor microenvironment")
   - Cell type constraints (e.g., "T cells", "macrophages", "neurons")
-- Uses LLM to interpret natural language queries and map to ontology terms (Cell Ontology, UBERON for tissues)
+- Uses LLM to interpret natural language queries and extract tissue/cell type keywords
 - Queries GEO with tissue/cell type and keyword-based filtering; LLM post-filters results where needed
 - Deduplicates results by dataset ID
 - Relevance ranker uses PaperQA2 for literature-informed scoring
@@ -248,8 +246,7 @@ ENABLE_GEO=true
 - [x] Initialize Python project with pyproject.toml, dependencies, and folder structure
 - [x] Implement LLM provider abstraction with LiteLLM (supports Ollama + cloud APIs)
 - [x] Build data source connectors (MVP: GEO only)
-- [x] Implement Cell Ontology and UBERON utilities for tissue/cell type term mapping and autocomplete
-- [x] Implement search agent with tissue/cell type filtering, ontology mapping, and multi-source deduplication
+- [x] Implement search agent with tissue/cell type filtering and multi-source deduplication
 - [x] Implement accessibility screener to check data availability and formats
 - [x] Implement literature-informed relevance ranker using PaperQA2 for biological context and prior work
 - [x] Create FastAPI backend with routes for query submission and results retrieval
@@ -335,31 +332,24 @@ ENABLE_GEO=true
 
 7. **FastAPI Backend** ✅
    - App initializes correctly
-   - 7 API routes implemented:
+   - API routes implemented:
      - `POST /api/v1/search` - Main search endpoint
      - `GET /api/v1/sources` - List data sources
-     - `GET /api/v1/ontology/cell-types` - Search cell types
-     - `GET /api/v1/ontology/cell-types/{term_id}` - Get cell type by ID
-     - `GET /api/v1/ontology/tissues` - Search tissues
-     - `GET /api/v1/ontology/tissues/{term_id}` - Get tissue by ID
      - `GET /api/v1/health` - Health check
 
 8. **Streamlit Web Interface** ✅
-   - **Tests**: 26/26 passing
-   - Query input interface with data type selector, must haves (free text), and research question input
-   - Source selection checkboxes for database filtering
-   - LLM settings configuration (provider selection per stage)
-   - Results display with sortable table showing dataset info, accessibility status, relevance scores, and ranking rationale
-   - Export functionality (CSV and JSON download)
-   - Error handling for API errors, timeouts, and connection issues
-   - Ontology term search with caching
-   - Accessibility status formatting
-   - Autocomplete input logic with selection reset
+  - **Tests**: 26/26 passing
+  - Query input interface with data type selector, must haves (free text), and research question input
+  - Source selection checkboxes for database filtering
+  - LLM settings configuration (provider selection per stage)
+  - Results display with sortable table showing dataset info, accessibility status, relevance scores, and ranking rationale
+  - Export functionality (CSV and JSON download)
+  - Error handling for API errors, timeouts, and connection issues
+  - Accessibility status formatting
 
 ### Known Issues
 
-1. **Ontology Parsing**: External OBO files have parsing issues (404 errors, syntax warnings). Code handles this gracefully with OLS API fallback.
-2. **Network-Dependent Tests**: Some tests require network access for real API calls.
+1. **Network-Dependent Tests**: Some tests require network access for real API calls.
 
 ### Test Coverage
 
@@ -367,7 +357,6 @@ ENABLE_GEO=true
 - **Integration Tests**: Available but require network access and API keys
 - **Test Files**:
   - `tests/test_llm_provider.py` - LLM provider tests (7 tests)
-  - `tests/test_ontology.py` - Ontology utility tests (6 tests)
   - `tests/test_sources.py` - Data source connector tests (18+ tests)
   - `tests/test_accessibility_agent.py` - Accessibility agent tests (19 tests)
   - `tests/test_relevance_agent.py` - Relevance agent tests (26 tests: 24 unit + 2 integration)
@@ -376,7 +365,6 @@ ENABLE_GEO=true
 
 ### Next Steps
 
-1. Fix ontology parsing issues (optional - code works with fallback)
-2. End-to-end testing with real API calls
+1. End-to-end testing with real API calls
 3. Performance optimization and caching for production use
 4. User documentation and deployment guide

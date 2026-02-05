@@ -239,8 +239,8 @@ class TestRelevanceAgent:
         assert citations == []
 
     @pytest.mark.asyncio
-    async def test_score_dataset_relevance_success(self):
-        """Test successful dataset relevance scoring."""
+    async def test_score_datasets_batch_success(self):
+        """Test successful batch dataset relevance scoring."""
         agent = RelevanceAgent()
         
         dataset = DatasetMetadata(
@@ -263,25 +263,26 @@ class TestRelevanceAgent:
             "citations": ["12345678"],
         }
         
-        # Mock LLM response
-        mock_llm_response = """SCORE: 85
-RATIONALE: This dataset is highly relevant because it focuses on T cells in cancer, which directly addresses the research question. The experimental design includes a good sample size and cell count."""
+        # Batch format: DATASET N: SCORE=X | rationale
+        mock_llm_response = """DATASET 1: SCORE=85 | This dataset is highly relevant because it focuses on T cells in cancer, which directly addresses the research question."""
         
         with patch.object(agent.llm, "acomplete") as mock_acomplete:
             mock_acomplete.return_value = mock_llm_response
             
-            score, rationale, citations = await agent._score_dataset_relevance(
-                dataset, "What is the role of T cells in cancer?", literature_context
+            results = await agent._score_datasets_batch(
+                [dataset], "What is the role of T cells in cancer?", literature_context
             )
             
+            assert len(results) == 1
+            score, rationale, citations = results[0]
             assert score == 85.0
             assert "relevant" in rationale.lower()
             assert citations == ["12345678"]
             mock_acomplete.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_score_dataset_relevance_score_clamping(self):
-        """Test that scores are clamped to 0-100 range."""
+    async def test_score_datasets_batch_score_clamping(self):
+        """Test that batch scores are clamped to 0-100 range."""
         agent = RelevanceAgent()
         
         dataset = DatasetMetadata(
@@ -296,30 +297,29 @@ RATIONALE: This dataset is highly relevant because it focuses on T cells in canc
         
         # Test score > 100
         with patch.object(agent.llm, "acomplete") as mock_acomplete:
-            mock_acomplete.return_value = "SCORE: 150\nRATIONALE: Test"
+            mock_acomplete.return_value = "DATASET 1: SCORE=150 | Test"
             
-            score, _, _ = await agent._score_dataset_relevance(
-                dataset, "Test question", literature_context
+            results = await agent._score_datasets_batch(
+                [dataset], "Test question", literature_context
             )
             
-            assert score == 100.0
+            assert len(results) == 1
+            assert results[0][0] == 100.0
         
-        # Test score < 0
-        # Note: The regex pattern only matches positive numbers, so negative scores
-        # won't be matched and will default to 50.0. This is expected behavior.
+        # Test score < 0: regex matches positive numbers only, so unparseable -> default 50.0
         with patch.object(agent.llm, "acomplete") as mock_acomplete:
-            mock_acomplete.return_value = "SCORE: -10\nRATIONALE: Test"
+            mock_acomplete.return_value = "DATASET 1: SCORE=-10 | Test"
             
-            score, _, _ = await agent._score_dataset_relevance(
-                dataset, "Test question", literature_context
+            results = await agent._score_datasets_batch(
+                [dataset], "Test question", literature_context
             )
             
-            # Negative numbers aren't matched by the regex, so defaults to 50.0
-            assert score == 50.0
+            assert len(results) == 1
+            assert results[0][0] == 50.0
 
     @pytest.mark.asyncio
-    async def test_score_dataset_relevance_missing_score(self):
-        """Test scoring when LLM response doesn't contain score."""
+    async def test_score_datasets_batch_missing_score(self):
+        """Test batch scoring when LLM response doesn't match expected format."""
         agent = RelevanceAgent()
         
         dataset = DatasetMetadata(
@@ -335,17 +335,18 @@ RATIONALE: This dataset is highly relevant because it focuses on T cells in canc
         with patch.object(agent.llm, "acomplete") as mock_acomplete:
             mock_acomplete.return_value = "This dataset is relevant. RATIONALE: It matches the question."
             
-            score, rationale, _ = await agent._score_dataset_relevance(
-                dataset, "Test question", literature_context
+            results = await agent._score_datasets_batch(
+                [dataset], "Test question", literature_context
             )
             
-            assert score == 50.0  # Default score
-            # Rationale should be extracted from RATIONALE: part
-            assert "matches the question" in rationale.lower()
+            assert len(results) == 1
+            score, rationale, _ = results[0]
+            assert score == 50.0  # Default when unparseable
+            assert "Unable to parse" in rationale
 
     @pytest.mark.asyncio
-    async def test_score_dataset_relevance_llm_exception(self):
-        """Test scoring handles LLM exceptions gracefully."""
+    async def test_score_datasets_batch_llm_exception(self):
+        """Test batch scoring handles LLM exceptions gracefully."""
         agent = RelevanceAgent()
         
         dataset = DatasetMetadata(
@@ -361,10 +362,12 @@ RATIONALE: This dataset is highly relevant because it focuses on T cells in canc
         with patch.object(agent.llm, "acomplete") as mock_acomplete:
             mock_acomplete.side_effect = Exception("LLM error")
             
-            score, rationale, citations = await agent._score_dataset_relevance(
-                dataset, "Test question", literature_context
+            results = await agent._score_datasets_batch(
+                [dataset], "Test question", literature_context
             )
             
+            assert len(results) == 1
+            score, rationale, citations = results[0]
             assert score == 50.0
             assert "Error" in rationale
             assert citations == []
@@ -390,9 +393,9 @@ RATIONALE: This dataset is highly relevant because it focuses on T cells in canc
                 "citations": ["12345678"],
             }
             
-            # Mock scoring
-            with patch.object(agent, "_score_dataset_relevance") as mock_score:
-                mock_score.return_value = (85.0, "Highly relevant", ["12345678"])
+            # Mock batch scoring (returns list of tuples, one per dataset)
+            with patch.object(agent, "_score_datasets_batch") as mock_batch:
+                mock_batch.return_value = [(85.0, "Highly relevant", ["12345678"])]
                 
                 results = await agent.rank([dataset], "What is the role of T cells in cancer?")
                 
@@ -403,7 +406,7 @@ RATIONALE: This dataset is highly relevant because it focuses on T cells in canc
                 assert results[0].cited_papers == ["12345678"]
                 
                 mock_lit_query.assert_called_once()
-                mock_score.assert_called_once()
+                mock_batch.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_rank_multiple_datasets_sorts_by_score(self):
@@ -442,9 +445,9 @@ RATIONALE: This dataset is highly relevant because it focuses on T cells in canc
                 "citations": [],
             }
             
-            # Mock scoring - return scores in different order
-            with patch.object(agent, "_score_dataset_relevance") as mock_score:
-                mock_score.side_effect = [
+            # Mock batch scoring - return (score, rationale, citations) for all 3 in one batch
+            with patch.object(agent, "_score_datasets_batch") as mock_batch:
+                mock_batch.return_value = [
                     (60.0, "Moderately relevant", []),
                     (90.0, "Highly relevant", []),
                     (75.0, "Very relevant", []),
@@ -492,28 +495,25 @@ RATIONALE: This dataset is highly relevant because it focuses on T cells in canc
                 "citations": [],
             }
             
-            # Mock scoring - one succeeds, one fails
-            with patch.object(agent, "_score_dataset_relevance") as mock_score:
-                mock_score.side_effect = [
-                    (85.0, "Relevant", []),
-                    Exception("Scoring error"),
-                ]
+            # Mock batch scoring raises -> whole batch gets 0.0 and error rationale
+            with patch.object(agent, "_score_datasets_batch") as mock_batch:
+                mock_batch.side_effect = Exception("Scoring error")
                 
                 results = await agent.rank([dataset1, dataset2], "Test question")
                 
                 assert len(results) == 2
-                # First dataset should have score
-                assert results[0].relevance_score == 85.0
-                # Second dataset should have error score
+                # Both get error score when batch fails
+                assert results[0].relevance_score == 0.0
                 assert results[1].relevance_score == 0.0
+                assert "Error" in results[0].ranking_rationale
                 assert "Error" in results[1].ranking_rationale
 
     @pytest.mark.asyncio
     async def test_rank_batch_processing(self):
-        """Test that datasets are processed in batches."""
+        """Test that datasets are processed in batches (batch size 10)."""
         agent = RelevanceAgent()
         
-        # Create 12 datasets (more than batch size of 5)
+        # Create 12 datasets -> 2 batches (10 + 2)
         datasets = [
             DatasetMetadata(
                 dataset_id=f"GSE{i}",
@@ -533,15 +533,17 @@ RATIONALE: This dataset is highly relevant because it focuses on T cells in canc
                 "citations": [],
             }
             
-            # Mock scoring
-            with patch.object(agent, "_score_dataset_relevance") as mock_score:
-                mock_score.return_value = (50.0, "Test", [])
+            # Mock batch scoring: first call 10 datasets, second call 2 datasets
+            with patch.object(agent, "_score_datasets_batch") as mock_batch:
+                def batch_return(datasets_batch, *_):
+                    return [(50.0, "Test", []) for _ in datasets_batch]
+                mock_batch.side_effect = batch_return
                 
                 results = await agent.rank(datasets, "Test question")
                 
                 assert len(results) == 12
-                # Should have been called 12 times (batched internally)
-                assert mock_score.call_count == 12
+                # Batch size is 10: 2 calls (10 + 2)
+                assert mock_batch.call_count == 2
 
     @pytest.mark.asyncio
     async def test_rank_includes_literature_citations(self):
@@ -564,14 +566,13 @@ RATIONALE: This dataset is highly relevant because it focuses on T cells in canc
                 "citations": ["12345678", "23456789", "34567890"],
             }
             
-            # Mock scoring
-            with patch.object(agent, "_score_dataset_relevance") as mock_score:
-                mock_score.return_value = (85.0, "Relevant", ["12345678", "23456789"])
+            # Mock batch scoring
+            with patch.object(agent, "_score_datasets_batch") as mock_batch:
+                mock_batch.return_value = [(85.0, "Relevant", ["12345678", "23456789"])]
                 
                 results = await agent.rank([dataset], "Test question")
                 
                 assert len(results) == 1
-                # Citations should be limited to 10
                 assert len(results[0].cited_papers) <= 10
                 assert "12345678" in results[0].cited_papers
 
@@ -598,15 +599,15 @@ RATIONALE: This dataset is highly relevant because it focuses on T cells in canc
         with patch.object(agent, "_query_literature_context") as mock_lit_query:
             mock_lit_query.return_value = literature_context
             
-            # Mock scoring - verify it receives literature context
-            with patch.object(agent, "_score_dataset_relevance") as mock_score:
-                mock_score.return_value = (85.0, "Relevant", ["12345678"])
+            # Mock batch scoring - verify it receives literature context
+            with patch.object(agent, "_score_datasets_batch") as mock_batch:
+                mock_batch.return_value = [(85.0, "Relevant", ["12345678"])]
                 
                 await agent.rank([dataset], "What is the role of T cells in cancer?")
                 
-                # Verify scoring was called with literature context
-                call_args = mock_score.call_args
-                assert call_args[0][2] == literature_context  # Third positional arg
+                # Verify batch scoring was called with literature context (third positional arg)
+                call_args = mock_batch.call_args
+                assert call_args[0][2] == literature_context
 
     @pytest.mark.integration
     @pytest.mark.asyncio
@@ -658,10 +659,9 @@ RATIONALE: This dataset is highly relevant because it focuses on T cells in canc
         
         research_question = "What is the role of T cells in cancer immunity?"
         
-        # Mock LLM to avoid requiring actual LLM calls
+        # Mock LLM to avoid requiring actual LLM calls (batch format: DATASET 1: SCORE=X | rationale)
         with patch.object(agent.llm, "acomplete") as mock_acomplete:
-            mock_acomplete.return_value = """SCORE: 85
-RATIONALE: This dataset is highly relevant because it focuses on T cells in cancer, which directly addresses the research question."""
+            mock_acomplete.return_value = """DATASET 1: SCORE=85 | This dataset is highly relevant because it focuses on T cells in cancer, which directly addresses the research question."""
             
             results = await agent.rank([dataset], research_question)
             

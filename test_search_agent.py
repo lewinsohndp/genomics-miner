@@ -25,38 +25,13 @@ async def test_search_agent():
         agent = SearchAgent()
         print(f"   ✓ SearchAgent initialized successfully")
         print(f"   ✓ LLM Provider: {agent.llm.provider}/{agent.llm.model}")
-        print(f"   ✓ Cell Ontology loaded: {len(agent.cell_ontology._ontology) if agent.cell_ontology._ontology else 0} terms")
-        print(f"   ✓ UBERON loaded: {len(agent.uberon._ontology) if agent.uberon._ontology else 0} terms")
         print(f"   ✓ Enabled sources: {list(agent.sources.keys())}")
     except Exception as e:
         print(f"   ✗ Failed to initialize SearchAgent: {e}")
         return False
     
-    # Test 2: Test ontology mapping
-    print("\n2. Testing ontology term mapping...")
-    try:
-        # Test tissue mapping
-        tissue_result = await agent._map_tissue_to_ontology("lung")
-        print(f"   ✓ Tissue 'lung' mapped to: {tissue_result}")
-        
-        # Test cell type mapping
-        cell_type_result = await agent._map_cell_type_to_ontology("T cell")
-        print(f"   ✓ Cell type 'T cell' mapped to: {cell_type_result}")
-        
-        # Test with existing ontology term
-        uberon_term = await agent._map_tissue_to_ontology("UBERON:0002048")
-        print(f"   ✓ UBERON term preserved: {uberon_term}")
-        
-        cl_term = await agent._map_cell_type_to_ontology("CL:0000084")
-        print(f"   ✓ Cell Ontology term preserved: {cl_term}")
-    except Exception as e:
-        print(f"   ✗ Ontology mapping failed: {e}")
-        import traceback
-        traceback.print_exc()
-        return False
-    
-    # Test 3: Test query extraction without research question
-    print("\n3. Testing query extraction (no research question)...")
+    # Test 2: Test query extraction without research question
+    print("\n2. Testing query extraction (no research question)...")
     try:
         extracted = await agent._extract_query_info(
             data_type="scRNA-seq",
@@ -77,8 +52,8 @@ async def test_search_agent():
         traceback.print_exc()
         return False
     
-    # Test 4: Test query extraction with research question (if LLM available)
-    print("\n4. Testing query extraction with research question...")
+    # Test 3: Test query extraction with research question (if LLM available)
+    print("\n3. Testing query extraction with research question...")
     try:
         extracted = await agent._extract_query_info(
             data_type="scRNA-seq",
@@ -93,8 +68,8 @@ async def test_search_agent():
         print(f"   ⚠ Query extraction with LLM failed (may need LLM configured): {e}")
         # This is okay if LLM is not available
     
-    # Test 5: Test source filtering
-    print("\n5. Testing source filtering...")
+    # Test 4: Test source filtering
+    print("\n4. Testing source filtering...")
     try:
         all_sources = agent._get_sources_to_query(None)
         print(f"   ✓ All enabled sources: {list(all_sources.keys())}")
@@ -108,8 +83,8 @@ async def test_search_agent():
         traceback.print_exc()
         return False
     
-    # Test 6: Test deduplication
-    print("\n6. Testing deduplication...")
+    # Test 5: Test deduplication
+    print("\n5. Testing deduplication...")
     try:
         from genomics_miner.models.dataset import DatasetMetadata
         
@@ -148,8 +123,8 @@ async def test_search_agent():
         traceback.print_exc()
         return False
     
-    # Test 7: Test full search (may require network access)
-    print("\n7. Testing full search (may require network access)...")
+    # Test 6: Test full search (may require network access)
+    print("\n6. Testing full search (may require network access)...")
     try:
         # Use a simple query that shouldn't take too long
         results = await agent.search(
